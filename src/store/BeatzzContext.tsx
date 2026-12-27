@@ -209,6 +209,8 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
   const sleepTimerRef = useRef(sleepTimer);
   sleepTimerRef.current = sleepTimer;
   const retryAttemptRef = useRef(0);
+  const playbackTokenRef = useRef(0);
+  const isStartingPlaybackRef = useRef(false);
   const pipWindowRef = useRef<Window | null>(null);
   pipWindowRef.current = pipWindow;
   const autoPipRef = useRef(autoPipEnabled);
@@ -373,6 +375,8 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
       const engine = engineRef.current;
       if (!engine) return;
 
+      const token = ++playbackTokenRef.current;
+      isStartingPlaybackRef.current = true;
       setIsBuffering(true);
       setPlaybackError(null);
       setPositionMs(0);
@@ -385,6 +389,8 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
           qualityRef.current,
           forceRefresh
         );
+        if (token !== playbackTokenRef.current) return;
+
         if (!resolved.url) {
           setIsBuffering(false);
           setIsPlaying(false);
@@ -400,6 +406,8 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
         );
 
         await engine.loadAndPlay(resolved.url, true);
+        if (token !== playbackTokenRef.current) return;
+
         setIsPlaying(true);
         setIsBuffering(false);
 
@@ -413,6 +421,12 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
         // Fetch lyrics asynchronously
         void loadLyrics(resolved.resolvedSong);
       } catch (err) {
+        if (
+          token !== playbackTokenRef.current ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        ) {
+          return;
+        }
         // Fallback: refresh URL (Audius failover / Supabase refresh) via proxy first, then direct
         try {
           const fallbackResolved = await compositeProvider.resolvePlayableUrl(
@@ -420,12 +434,15 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
             qualityRef.current,
             true
           );
+          if (token !== playbackTokenRef.current) return;
           if (fallbackResolved.url) {
             try {
               await engine.loadAndPlay(fallbackResolved.url, true);
             } catch {
+              if (token !== playbackTokenRef.current) return;
               await engine.loadAndPlay(fallbackResolved.url, false);
             }
+            if (token !== playbackTokenRef.current) return;
             setIsPlaying(true);
             setIsBuffering(false);
             return;
@@ -433,11 +450,16 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
         } catch {
           // Handled below
         }
+        if (token !== playbackTokenRef.current) return;
         setIsBuffering(false);
         setIsPlaying(false);
         const msg = err instanceof Error ? err.message : 'Playback failed';
         setPlaybackError(msg);
         showToast(msg, 'error');
+      } finally {
+        if (token === playbackTokenRef.current) {
+          isStartingPlaybackRef.current = false;
+        }
       }
     },
     [loadLyrics, showToast]
@@ -678,11 +700,14 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
       void playNext();
     };
     const onError = () => {
+      // Avoid racing with startSongPlayback's own retry logic
+      if (isStartingPlaybackRef.current) return;
+      const token = playbackTokenRef.current;
       const idx = queueIndexRef.current;
       const song = queueRef.current[idx];
       if (song && retryAttemptRef.current < 1) {
         retryAttemptRef.current += 1;
-        // Refresh expired URL (e.g., Supabase signed URL / Audius failover) or bypass proxy
+        // Refresh expired URL (e.g., Supabase signed URL / Audius failover)
         void (async () => {
           try {
             const refreshed = await compositeProvider.resolvePlayableUrl(
@@ -690,8 +715,10 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
               qualityRef.current,
               true
             );
+            if (token !== playbackTokenRef.current) return;
             if (refreshed.url) {
               await engine.loadAndPlay(refreshed.url, false);
+              if (token !== playbackTokenRef.current) return;
               setIsPlaying(true);
               setIsBuffering(false);
               return;
@@ -699,6 +726,7 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
           } catch {
             // Handled below
           }
+          if (token !== playbackTokenRef.current) return;
           setIsBuffering(false);
           setIsPlaying(false);
           setPlaybackError('Audio stream unavailable.');

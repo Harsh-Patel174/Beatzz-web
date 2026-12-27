@@ -16,7 +16,7 @@ interface SongRowProps {
   song: Song;
   index?: number;
   queueContext?: Song[];
-  onOpenMenu?: (song: Song) => void;
+  onOpenMenu?: (song: Song, anchorRect?: DOMRect) => void;
   showAlbum?: boolean;
   rightSlot?: React.ReactNode;
 }
@@ -183,7 +183,7 @@ export function SongRow({
         {onOpenMenu && (
           <button
             type="button"
-            onClick={() => onOpenMenu(song)}
+            onClick={(e) => onOpenMenu(song, e.currentTarget.getBoundingClientRect())}
             aria-label={`More options for ${song.title}`}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >

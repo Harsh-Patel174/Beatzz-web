@@ -79,4 +79,26 @@ describe('Beatzz core utilities', () => {
     expect(imported.songs).toHaveLength(1);
     expect(imported.importedFrom).toBe('.beatzz.json');
   });
+
+  it('filters out 30-second and <= 35s online clips during deduplication', () => {
+    const songs: Song[] = [
+      {
+        id: 'short_30s',
+        title: 'Preview Clip',
+        artist: 'Artist',
+        durationMs: 30_000,
+        source: 'ONLINE_AUDIUS',
+      },
+      {
+        id: 'full_song',
+        title: 'Full Song',
+        artist: 'Artist',
+        durationMs: 210_000,
+        source: 'ONLINE_AUDIUS',
+      },
+    ];
+    const filtered = deduplicateSongs(songs);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].id).toBe('full_song');
+  });
 });

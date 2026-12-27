@@ -44,7 +44,7 @@ export function Artwork({
       alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`${className} ${radius} object-cover bg-[var(--surface-elevated)] shrink-0 select-none`}
+      className={`${className} ${radius} object-cover ${isArtist ? 'object-top' : 'object-center'} bg-[var(--surface-elevated)] shrink-0 select-none`}
     />
   );
 }

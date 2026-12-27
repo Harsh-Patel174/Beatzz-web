@@ -200,7 +200,8 @@ export function PictureInPicturePortal() {
               value={Math.min(positionMs, Math.max(durationMs, 1000))}
               onChange={(e) => seekToMs(Number(e.target.value))}
               aria-label="Seek position"
-              className="beatzz-slider w-full"
+              style={{ '--slider-pct': `${progressPct}%` } as React.CSSProperties}
+              className="beatzz-progress-slider w-full"
             />
           </div>
         </div>

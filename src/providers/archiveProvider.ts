@@ -32,6 +32,12 @@ const EXCLUDED_KEYWORDS = [
   'speech',
   'interview',
   'news broadcast',
+  'air news',
+  'all india radio',
+  'news bulletin',
+  'storytelling',
+  'quran',
+  'talk with',
 ];
 
 function isNonMusicArchiveItem(doc: ArchiveDoc): boolean {
@@ -156,6 +162,7 @@ export class ArchiveProvider implements MusicProvider {
       if (chosen.length) {
         const sec = Number(chosen.length);
         if (Number.isFinite(sec) && sec > 0) {
+          if (sec <= 35) return undefined; // Skip short <=35s clips
           song.durationMs = sec * 1000;
         }
       }

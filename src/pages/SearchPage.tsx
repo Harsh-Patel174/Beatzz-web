@@ -12,6 +12,9 @@ const SOURCE_CHIPS: Array<{ id: SearchSourceFilter; label: string }> = [
   { id: 'ALL', label: 'All' },
   { id: 'JIOSAAVN', label: 'Featured' },
   { id: 'AUDIUS', label: 'Audius' },
+  { id: 'HEARTHIS', label: 'Hearthis' },
+  { id: 'CCMIXTER', label: 'ccMixter' },
+  { id: 'RADIO', label: 'Live Radio' },
   { id: 'OPENVERSE', label: 'Openverse' },
   { id: 'ARCHIVE', label: 'Archive' },
   { id: 'YTMUSIC', label: 'YT Music' },
@@ -19,7 +22,7 @@ const SOURCE_CHIPS: Array<{ id: SearchSourceFilter; label: string }> = [
 ];
 
 interface SearchPageProps {
-  onOpenMenu: (song: Song) => void;
+  onOpenMenu: (song: Song, anchorRect?: DOMRect) => void;
 }
 
 export function SearchPage({ onOpenMenu }: SearchPageProps) {

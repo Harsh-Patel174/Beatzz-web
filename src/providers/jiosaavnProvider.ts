@@ -116,6 +116,7 @@ function parseSaavnSong(raw: SaavnSongRaw): Song | null {
   const artist =
     primaryArtists || decodeHtmlEntities(raw.primaryArtists) || 'Unknown Artist';
   const durationSec = Number(raw.duration || 0);
+  if (Number.isFinite(durationSec) && durationSec > 0 && durationSec <= 35) return null;
   const { byQuality, defaultUrl } = mapDownloadUrls(raw.downloadUrl);
 
   return {

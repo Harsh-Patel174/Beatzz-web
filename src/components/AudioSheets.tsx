@@ -373,18 +373,21 @@ export function QueueDrawer() {
 
   const [dragIdx, setDragIdx] = useState<number | null>(null);
 
-  if (!queueOpen) return null;
-
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+      className={`fixed inset-0 z-50 flex justify-end bg-transparent transition-opacity duration-300 ${
+        queueOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+      }`}
       onClick={() => setQueueOpen(false)}
       role="dialog"
-      aria-modal="true"
+      aria-modal={queueOpen}
+      aria-hidden={!queueOpen}
       aria-label="Playback Queue"
     >
       <div
-        className="w-full max-w-md bg-[var(--surface)] border-l border-[var(--stroke)] h-full flex flex-col shadow-2xl"
+        className={`w-full max-w-md bg-[var(--surface)] border-l border-[var(--stroke)] h-full flex flex-col shadow-2xl transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          queueOpen ? 'translate-x-0' : 'translate-x-full'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--stroke)]">

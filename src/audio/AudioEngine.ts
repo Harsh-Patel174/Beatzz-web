@@ -19,6 +19,7 @@ export class AudioEngine {
   private gainNode: GainNode | null = null;
   private activeObjectUrl: string | null = null;
   private currentEq: EqualizerSettings;
+  private loadSeq = 0;
 
   constructor(initialEq: EqualizerSettings, initialVolume = 0.9) {
     this.audio = new Audio();
@@ -129,6 +130,8 @@ export class AudioEngine {
   }
 
   async loadAndPlay(url: string, useProxyForRemote = true): Promise<void> {
+    const seq = ++this.loadSeq;
+
     if (this.activeObjectUrl && this.activeObjectUrl !== url) {
       URL.revokeObjectURL(this.activeObjectUrl);
       this.activeObjectUrl = null;
@@ -151,12 +154,27 @@ export class AudioEngine {
       this.audio.removeAttribute('crossorigin');
     }
 
-    this.audio.src = finalSrc;
-    this.audio.load();
+    // Resume AudioContext before assigning src so there is no async gap before play()
     if (this.ctx?.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
     }
-    await this.audio.play();
+    if (seq !== this.loadSeq) return;
+
+    this.audio.pause();
+    this.audio.src = finalSrc;
+
+    try {
+      await this.audio.play();
+    } catch (err) {
+      // Ignore AbortError when a newer loadAndPlay superseded this one
+      if (
+        seq !== this.loadSeq ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      throw err;
+    }
   }
 
   async play(): Promise<void> {

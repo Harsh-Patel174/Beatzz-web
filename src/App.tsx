@@ -21,7 +21,10 @@ import { ProfilePage } from './pages/ProfilePage.tsx';
 
 function BeatzzShell() {
   const { activeTab, setActiveTab, closeDetail, detailView, currentSong, toasts } = useBeatzz();
-  const [menuSong, setMenuSong] = useState<Song | null>(null);
+  const [menuState, setMenuState] = useState<{ song: Song; anchorRect?: DOMRect } | null>(null);
+  const handleOpenMenu = (song: Song, anchorRect?: DOMRect) => {
+    setMenuState({ song, anchorRect });
+  };
 
   return (
     <div className="min-h-screen flex bg-[var(--bg)] text-[var(--text-primary)]">
@@ -57,13 +60,13 @@ function BeatzzShell() {
 
         <div className="max-w-7xl mx-auto">
           {detailView ? (
-            <DetailPage onOpenMenu={setMenuSong} />
+            <DetailPage onOpenMenu={handleOpenMenu} />
           ) : activeTab === 'home' ? (
-            <HomePage onOpenMenu={setMenuSong} />
+            <HomePage onOpenMenu={handleOpenMenu} />
           ) : activeTab === 'search' ? (
-            <SearchPage onOpenMenu={setMenuSong} />
+            <SearchPage onOpenMenu={handleOpenMenu} />
           ) : activeTab === 'library' ? (
-            <LibraryPage onOpenMenu={setMenuSong} />
+            <LibraryPage onOpenMenu={handleOpenMenu} />
           ) : (
             <ProfilePage />
           )}
@@ -77,7 +80,7 @@ function BeatzzShell() {
       <MiniPlayer />
 
       {/* Full-Screen Now Playing Overlay */}
-      <NowPlayingOverlay onOpenMenu={setMenuSong} />
+      <NowPlayingOverlay onOpenMenu={handleOpenMenu} />
 
       {/* Document Picture-in-Picture Floating Popup */}
       <PictureInPicturePortal />
@@ -90,7 +93,11 @@ function BeatzzShell() {
       <SleepTimerSheet />
       <QualityPickerSheet />
       <QueueDrawer />
-      <TrackActionModal song={menuSong} onClose={() => setMenuSong(null)} />
+      <TrackActionModal
+        song={menuState?.song ?? null}
+        anchorRect={menuState?.anchorRect}
+        onClose={() => setMenuState(null)}
+      />
 
       {/* Toast Notifications */}
       {toasts.length > 0 && (

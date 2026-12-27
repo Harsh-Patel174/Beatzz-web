@@ -65,7 +65,7 @@ export class OpenverseProvider implements MusicProvider {
           continue;
         }
         const durationMs = typeof item.duration === 'number' ? item.duration : 0;
-        if (durationMs > 0 && durationMs < 30_000) continue;
+        if (durationMs > 0 && durationMs <= 35_000) continue;
 
         songs.push({
           id: `openverse_${item.id}`,

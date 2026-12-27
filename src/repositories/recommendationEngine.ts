@@ -7,6 +7,8 @@ import type {
 } from '../types/music.ts';
 import { deduplicateSongs } from '../utils/normalize.ts';
 import { audiusProvider } from '../providers/audiusProvider.ts';
+import { ccmixterProvider } from '../providers/ccmixterProvider.ts';
+import { hearthisProvider } from '../providers/hearthisProvider.ts';
 import { isJioSaavnRateLimited, jioSaavnProvider } from '../providers/jiosaavnProvider.ts';
 import { openverseProvider } from '../providers/openverseProvider.ts';
 import { supabaseCatalogProvider } from '../providers/supabaseProvider.ts';
@@ -108,14 +110,18 @@ async function queryBestPlayable(query: string, limit = 10): Promise<Song[]> {
     const saavn = await jioSaavnProvider.searchSongs(query, 0, limit);
     if (saavn.songs.length > 0) return saavn.songs;
   }
-  const [audius, openverse, catalog] = await Promise.allSettled([
+  const [audius, hearthis, ccmixter, openverse, catalog] = await Promise.allSettled([
     audiusProvider.searchSongs(query, 0, Math.min(limit, 8)),
+    hearthisProvider.searchSongs(query, 0, Math.min(limit, 8)),
+    ccmixterProvider.searchSongs(query, 0, 6),
     openverseProvider.searchSongs(query, 0, 6),
     supabaseCatalogProvider.searchSongs(query, 0, 6),
   ]);
   const out: Song[] = [];
   if (catalog.status === 'fulfilled') out.push(...catalog.value.songs);
   if (audius.status === 'fulfilled') out.push(...audius.value.songs);
+  if (hearthis.status === 'fulfilled') out.push(...hearthis.value.songs);
+  if (ccmixter.status === 'fulfilled') out.push(...ccmixter.value.songs);
   if (openverse.status === 'fulfilled') out.push(...openverse.value.songs);
   return out;
 }

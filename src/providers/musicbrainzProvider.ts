@@ -56,13 +56,16 @@ export class MusicBrainzProvider implements MusicProvider {
           ? `https://coverartarchive.org/release/${encodeURIComponent(release.id)}/front-250`
           : undefined;
 
+        const durationMs = typeof rec.length === 'number' ? rec.length : 0;
+        if (durationMs > 0 && durationMs <= 35_000) continue;
+
         songs.push({
           id: `mb_${rec.id}`,
           externalId: rec.id,
           title: rec.title.trim(),
           artist,
           album: release?.title,
-          durationMs: typeof rec.length === 'number' ? rec.length : 0,
+          durationMs,
           artworkUrl,
           year: yearMatch?.[0],
           source: 'ONLINE_MUSICBRAINZ',

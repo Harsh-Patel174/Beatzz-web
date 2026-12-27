@@ -140,6 +140,7 @@ export interface ImportedTrackRef {
   artist: string;
   durationMs?: number;
   artworkUrl?: string;
+  videoId?: string;
 }
 
 export interface ImportedPlaylistPayload {
@@ -189,6 +190,16 @@ function collectYtPlaylistTracks(node: unknown, out: ImportedTrackRef[]) {
   const obj = node as Record<string, unknown>;
   const r = obj.musicResponsiveListItemRenderer as
     | {
+        playlistItemData?: { videoId?: string };
+        overlay?: {
+          musicItemThumbnailOverlayRenderer?: {
+            content?: {
+              musicPlayButtonRenderer?: {
+                playNavigationEndpoint?: { watchEndpoint?: { videoId?: string } };
+              };
+            };
+          };
+        };
         thumbnail?: {
           musicThumbnailRenderer?: {
             thumbnail?: { thumbnails?: Array<{ url?: string; width?: number }> };
@@ -206,15 +217,32 @@ function collectYtPlaylistTracks(node: unknown, out: ImportedTrackRef[]) {
       .map((x) => x.text ?? '')
       .join('')
       .trim();
-    const artist = (r.flexColumns[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? [])
+    const metaParts = (r.flexColumns[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? [])
       .map((x) => x.text ?? '')
       .join('')
-      .split('•')[0]
-      .trim();
+      .split('•')
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .filter((p) => !/^(song|video|single|ep)$/i.test(p));
+    const durationPart = metaParts.find((p) => /^\d+:\d{2}(:\d{2})?$/.test(p));
+    const artist = metaParts.find((p) => p !== durationPart) || 'Unknown Artist';
+
+    let durationMs: number | undefined;
+    if (durationPart) {
+      const nums = durationPart.split(':').map(Number);
+      if (nums.length === 2) durationMs = (nums[0] * 60 + nums[1]) * 1000;
+      else if (nums.length === 3) durationMs = (nums[0] * 3600 + nums[1] * 60 + nums[2]) * 1000;
+    }
+
+    const videoId =
+      r.playlistItemData?.videoId ||
+      r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
+        ?.playNavigationEndpoint?.watchEndpoint?.videoId;
+
     const thumbs = r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ?? [];
     const artworkUrl = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url;
     if (title) {
-      out.push({ title, artist: artist || 'Unknown Artist', artworkUrl });
+      out.push({ title, artist, durationMs, artworkUrl, videoId });
     }
     return;
   }

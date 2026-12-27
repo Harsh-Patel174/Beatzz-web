@@ -10,7 +10,6 @@ import {
   Play,
   Plus,
   Share2,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type { PlaylistModel, Song } from '../types/music.ts';
@@ -34,7 +33,7 @@ import { parseBeatzzImportFile, SharePlaylistModal } from '../components/SharePl
 type LibraryTab = 'playlists' | 'favorites' | 'local' | 'offline';
 
 interface LibraryPageProps {
-  onOpenMenu: (song: Song) => void;
+  onOpenMenu: (song: Song, anchorRect?: DOMRect) => void;
 }
 
 export function LibraryPage({ onOpenMenu }: LibraryPageProps) {
@@ -151,34 +150,63 @@ export function LibraryPage({ onOpenMenu }: LibraryPageProps) {
       const seenIds = new Set<string>();
       let processed = 0;
 
+      let exactMatches = 0;
+
       // Match in small batches of 3 for speed + clean live progress
       for (let i = 0; i < payload.tracks.length; i += 3) {
         const batch = payload.tracks.slice(i, i + 3);
         const batchResults = await Promise.allSettled(
           batch.map((tr) =>
-            compositeProvider.matchPlayableTrack(tr.title, tr.artist, preferredQuality)
+            compositeProvider.matchPlayableTrack(
+              tr.title,
+              tr.artist,
+              preferredQuality,
+              tr.durationMs
+            )
           )
         );
         batchResults.forEach((res, idx) => {
           processed += 1;
           const tr = batch[idx];
+          if (!tr) return;
+
           if (res.status === 'fulfilled' && res.value && !seenIds.has(res.value.id)) {
+            exactMatches += 1;
             seenIds.add(res.value.id);
             const preservedArtwork =
-              tr?.artworkUrl ||
+              tr.artworkUrl ||
               (res.value.source === 'ONLINE_JIOSAAVN' || res.value.source === 'ONLINE_SUPABASE'
                 ? res.value.artworkUrl
                 : undefined);
             matchedSongs.push({
               ...res.value,
-              title: tr?.title || res.value.title,
-              artist: tr?.artist && tr.artist !== 'Unknown Artist' ? tr.artist : res.value.artist,
+              title: tr.title || res.value.title,
+              artist: tr.artist && tr.artist !== 'Unknown Artist' ? tr.artist : res.value.artist,
               artworkUrl: preservedArtwork,
-              durationMs: tr?.durationMs || res.value.durationMs,
+              durationMs: tr.durationMs || res.value.durationMs,
             });
+          } else {
+            // Preserve the authentic imported track instead of substituting a random song or DJ remix.
+            // It will resolve to a clean original stream on play when available (or play official preview if present).
+            const fallbackId = tr.videoId
+              ? `ytm_${tr.videoId}`
+              : `imported_${Date.now()}_${processed}_${tr.title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+            if (!seenIds.has(fallbackId)) {
+              seenIds.add(fallbackId);
+              matchedSongs.push({
+                id: fallbackId,
+                externalId: tr.videoId,
+                title: tr.title,
+                artist: tr.artist || 'Unknown Artist',
+                durationMs: tr.durationMs || 0,
+                artworkUrl: tr.artworkUrl,
+                source: tr.videoId ? 'ONLINE_YTMUSIC' : 'ONLINE_MUSICBRAINZ',
+                needsResolution: true,
+              });
+            }
           }
           setImportProgress({
-            matched: matchedSongs.length,
+            matched: exactMatches,
             processed,
             total,
             title: payload.title,
@@ -188,7 +216,7 @@ export function LibraryPage({ onOpenMenu }: LibraryPageProps) {
 
       const pl = await createPlaylist(
         payload.title,
-        payload.subtitle || `Imported (${matchedSongs.length}/${total} matched)`,
+        payload.subtitle || `Imported (${exactMatches}/${total} full streams matched)`,
         matchedSongs,
         spotifyId ? 'Spotify' : 'YouTube Music',
         payload.coverUrl
@@ -197,7 +225,9 @@ export function LibraryPage({ onOpenMenu }: LibraryPageProps) {
       setImportedPlaylistResult(pl);
       setImportUrl('');
       showToast(
-        `Imported "${pl.name}" (${matchedSongs.length}/${total} matched)`,
+        exactMatches === total
+          ? `Imported "${pl.name}" (${exactMatches}/${total} matched)`
+          : `Imported "${pl.name}" (${exactMatches}/${total} full streams matched, rest preserved cleanly without remixes)`,
         'success'
       );
     } catch (err) {
@@ -261,9 +291,9 @@ export function LibraryPage({ onOpenMenu }: LibraryPageProps) {
               setImportedPlaylistResult(null);
               setImportMode((m) => (m === 'beatzz' ? null : 'beatzz'));
             }}
-            className="min-h-[44px] px-4 rounded-xl bg-[#8EBBFF] text-[#181818] text-sm font-bold flex items-center gap-1.5 hover:opacity-95"
+            className="min-h-[44px] px-4 rounded-xl bg-[var(--surface)] border border-[var(--stroke)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center gap-1.5"
           >
-            <Sparkles className="w-4 h-4" /> Beatzz Link
+            <Link2 className="w-4 h-4 text-[var(--accent)]" /> Beatzz Link
           </button>
 
           <button

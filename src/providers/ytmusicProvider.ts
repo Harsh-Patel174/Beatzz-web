@@ -107,14 +107,15 @@ export class YTMusicProvider implements MusicProvider {
         const thumbs = r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ?? [];
         const artworkUrl = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url;
 
-        if (!title) continue;
+        const durationMs = parseDurationToMs(durationPart);
+        if (!title || (durationMs > 0 && durationMs <= 35_000)) continue;
         songs.push({
           id: `ytm_${videoId || `${title}_${artist}`}`,
           externalId: videoId,
           title,
           artist,
           album,
-          durationMs: parseDurationToMs(durationPart),
+          durationMs,
           artworkUrl,
           source: 'ONLINE_YTMUSIC',
           needsResolution: true, // Metadata only; resolved to playable source on play

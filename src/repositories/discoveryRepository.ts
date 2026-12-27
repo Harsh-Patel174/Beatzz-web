@@ -6,12 +6,16 @@ import type {
 } from '../types/music.ts';
 import { deduplicateSongs } from '../utils/normalize.ts';
 import { audiusProvider } from '../providers/audiusProvider.ts';
+import { archiveProvider } from '../providers/archiveProvider.ts';
+import { ccmixterProvider } from '../providers/ccmixterProvider.ts';
+import { hearthisProvider } from '../providers/hearthisProvider.ts';
 import {
   isJioSaavnRateLimited,
   jioSaavnProvider,
   resetJioSaavnCooldown,
 } from '../providers/jiosaavnProvider.ts';
 import { openverseProvider } from '../providers/openverseProvider.ts';
+import { radioBrowserProvider } from '../providers/radioBrowserProvider.ts';
 import { supabaseCatalogProvider } from '../providers/supabaseProvider.ts';
 import { fetchArtistPortrait } from '../providers/supportingApis.ts';
 import { persistence } from '../storage/db.ts';
@@ -23,6 +27,7 @@ export interface HomeDiscoveryBundle {
     rateLimited?: boolean;
   };
   popularHindi: Song[];
+  bollywoodRadio: Song[];
   trendingEnglish: Song[];
   newReleases: AlbumSummary[];
   popularPlaylists: FeaturedPlaylistSummary[];
@@ -254,14 +259,18 @@ async function fetchWithCompositeFallback(
     songs = res.songs;
   }
   if (songs.length === 0) {
-    const [audius, openverse, supa] = await Promise.allSettled([
+    const [audius, hearthis, ccmixter, openverse, supa] = await Promise.allSettled([
       audiusProvider.searchSongs(fallbackQuery, 0, 10),
+      hearthisProvider.searchSongs(fallbackQuery, 0, 8),
+      ccmixterProvider.searchSongs(fallbackQuery, 0, 6),
       openverseProvider.searchSongs(fallbackQuery, 0, 6),
       supabaseCatalogProvider.searchSongs(fallbackQuery, 0, 6),
     ]);
     const combined: Song[] = [];
     if (supa.status === 'fulfilled') combined.push(...supa.value.songs);
     if (audius.status === 'fulfilled') combined.push(...audius.value.songs);
+    if (hearthis.status === 'fulfilled') combined.push(...hearthis.value.songs);
+    if (ccmixter.status === 'fulfilled') combined.push(...ccmixter.value.songs);
     if (openverse.status === 'fulfilled') combined.push(...openverse.value.songs);
     songs = deduplicateSongs(combined);
   }
@@ -342,34 +351,84 @@ export async function fetchFeaturedArtists(
   return artists;
 }
 
-export async function loadHomeDiscovery(): Promise<HomeDiscoveryBundle> {
-  const [trendingNow, popularHindi, trendingEnglish, newReleases, popularPlaylists, featuredArtists] =
-    await Promise.all([
-      fetchTrendingNowStrictlySaavn(),
-      fetchWithCompositeFallback('popular_hindi', 'bollywood top hindi 2025', 'hindi chill'),
-      fetchWithCompositeFallback('trending_english', 'english pop top hits', 'pop electronic'),
-      (async () => {
-        const mem = getMemCache<AlbumSummary[]>('new_releases');
-        if (mem?.length) return mem;
-        const albums = await jioSaavnProvider.searchAlbums('2025', 0, 12);
-        const catAlbums = supabaseCatalogProvider.getCatalogAlbums();
-        const merged = [...albums, ...catAlbums].slice(0, 12);
-        if (merged.length) setMemCache('new_releases', merged, 12 * 60 * 1000);
-        return merged;
-      })(),
-      (async () => {
-        const mem = getMemCache<FeaturedPlaylistSummary[]>('popular_playlists');
-        if (mem?.length) return mem;
-        const playlists = await jioSaavnProvider.searchPlaylists('top hits', 0, 12);
-        if (playlists.length) setMemCache('popular_playlists', playlists, 12 * 60 * 1000);
-        return playlists;
-      })(),
-      fetchFeaturedArtists(18),
+async function fetchPopularHindiFallback(): Promise<Song[]> {
+  const mem = getMemCache<Song[]>('popular_hindi');
+  if (mem?.length) return mem;
+
+  let songs: Song[] = [];
+  if (!isJioSaavnRateLimited()) {
+    const res = await jioSaavnProvider.searchSongs('bollywood top hindi 2025', 0, 14);
+    songs = res.songs;
+  }
+  if (songs.length === 0) {
+    const [htBollywood, htIndian, audius, archive, supa] = await Promise.allSettled([
+      hearthisProvider.getCategoryTracks('bollywood', 0, 10),
+      hearthisProvider.getCategoryTracks('indian', 0, 6),
+      audiusProvider.searchSongs('bollywood hindi', 0, 10),
+      archiveProvider.searchSongs('bollywood hindi songs', 0, 6),
+      supabaseCatalogProvider.searchSongs('hindi bollywood', 0, 6),
     ]);
+    const combined: Song[] = [];
+    if (supa.status === 'fulfilled') combined.push(...supa.value.songs);
+    if (htBollywood.status === 'fulfilled') combined.push(...htBollywood.value);
+    if (audius.status === 'fulfilled') combined.push(...audius.value.songs);
+    if (htIndian.status === 'fulfilled') combined.push(...htIndian.value);
+    if (archive.status === 'fulfilled') combined.push(...archive.value.songs);
+    songs = deduplicateSongs(combined);
+  }
+  if (songs.length > 0) {
+    setMemCache('popular_hindi', songs, 10 * 60 * 1000);
+    void persistence.setCatalogCache('popular_hindi', songs);
+  } else {
+    const disk = await persistence.getCatalogCache('popular_hindi');
+    if (disk?.length) return disk;
+  }
+  return songs;
+}
+
+export async function loadHomeDiscovery(): Promise<HomeDiscoveryBundle> {
+  const [
+    trendingNow,
+    popularHindi,
+    bollywoodRadio,
+    trendingEnglish,
+    newReleases,
+    popularPlaylists,
+    featuredArtists,
+  ] = await Promise.all([
+    fetchTrendingNowStrictlySaavn(),
+    fetchPopularHindiFallback(),
+    (async () => {
+      const mem = getMemCache<Song[]>('bollywood_radio');
+      if (mem?.length) return mem;
+      const stations = await radioBrowserProvider.getBollywoodHindiStations(12);
+      if (stations.length) setMemCache('bollywood_radio', stations, 10 * 60 * 1000);
+      return stations;
+    })(),
+    fetchWithCompositeFallback('trending_english', 'english pop top hits', 'pop electronic'),
+    (async () => {
+      const mem = getMemCache<AlbumSummary[]>('new_releases');
+      if (mem?.length) return mem;
+      const albums = await jioSaavnProvider.searchAlbums('2025', 0, 12);
+      const catAlbums = supabaseCatalogProvider.getCatalogAlbums();
+      const merged = [...albums, ...catAlbums].slice(0, 12);
+      if (merged.length) setMemCache('new_releases', merged, 12 * 60 * 1000);
+      return merged;
+    })(),
+    (async () => {
+      const mem = getMemCache<FeaturedPlaylistSummary[]>('popular_playlists');
+      if (mem?.length) return mem;
+      const playlists = await jioSaavnProvider.searchPlaylists('top hits', 0, 12);
+      if (playlists.length) setMemCache('popular_playlists', playlists, 12 * 60 * 1000);
+      return playlists;
+    })(),
+    fetchFeaturedArtists(18),
+  ]);
 
   return {
     trendingNow,
     popularHindi,
+    bollywoodRadio,
     trendingEnglish,
     newReleases,
     popularPlaylists,

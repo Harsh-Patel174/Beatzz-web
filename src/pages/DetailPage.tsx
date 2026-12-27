@@ -28,7 +28,7 @@ import { SharePlaylistModal } from '../components/SharePlaylistModal.tsx';
 type SortMode = 'default' | 'title' | 'artist' | 'duration';
 
 interface DetailPageProps {
-  onOpenMenu: (song: Song) => void;
+  onOpenMenu: (song: Song, anchorRect?: DOMRect) => void;
 }
 
 export function DetailPage({ onOpenMenu }: DetailPageProps) {
@@ -271,14 +271,11 @@ export function DetailPage({ onOpenMenu }: DetailPageProps) {
                     key={artist.id}
                     type="button"
                     onClick={() => openDetail({ type: 'artist', id: artist.id, summary: artist })}
-                    className="flex flex-col items-center text-center p-4 rounded-2xl bg-[var(--surface)] border border-[var(--stroke)] hover:bg-[var(--surface-elevated)] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="group flex flex-col items-center text-center p-2 rounded-2xl transition-transform hover:scale-[1.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
-                    <Artwork src={artist.imageUrl} alt={artist.name} className="w-28 h-28" rounded="full" isArtist />
+                    <Artwork src={artist.imageUrl} alt={artist.name} className="w-28 h-28 shadow-md" rounded="full" isArtist />
                     <p className="mt-3 font-semibold text-sm text-[var(--text-primary)] line-clamp-1">
                       {artist.name}
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {artist.region || 'Artist'}
                     </p>
                   </button>
                 ))}

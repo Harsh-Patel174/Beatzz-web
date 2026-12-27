@@ -28,7 +28,7 @@ import { useBeatzz } from '../store/BeatzzContext.tsx';
 import { Artwork } from './Artwork.tsx';
 
 interface NowPlayingOverlayProps {
-  onOpenMenu: (song: Song) => void;
+  onOpenMenu: (song: Song, anchorRect?: DOMRect) => void;
 }
 
 export function NowPlayingOverlay({ onOpenMenu }: NowPlayingOverlayProps) {
@@ -57,6 +57,7 @@ export function NowPlayingOverlay({ onOpenMenu }: NowPlayingOverlayProps) {
     toggleFavorite,
     isOfflineSaved,
     toggleOfflineSave,
+    queueOpen,
     setQueueOpen,
     setEqOpen,
     setSleepTimerOpen,
@@ -159,6 +160,11 @@ export function NowPlayingOverlay({ onOpenMenu }: NowPlayingOverlayProps) {
       : `${Math.ceil(sleepTimer.remainingMs / 60_000)}m`
     : null;
 
+  const seekMax = Math.max(durationMs, 1000);
+  const seekVal = Math.min(positionMs, seekMax);
+  const seekPct = durationMs > 0 ? Math.min(100, Math.max(0, (seekVal / seekMax) * 100)) : 0;
+  const volPct = Math.min(100, Math.max(0, volume * 100));
+
   return (
     <div
       className="fixed inset-0 z-40 flex flex-col bg-[#121214] text-white overflow-hidden"
@@ -179,6 +185,11 @@ export function NowPlayingOverlay({ onOpenMenu }: NowPlayingOverlayProps) {
         className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/70 to-[#121214]/95"
       />
 
+      <div
+        className={`relative z-10 flex-1 flex flex-col min-h-0 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          queueOpen ? 'md:pr-[28rem]' : 'md:pr-0'
+        }`}
+      >
       {/* Top Bar */}
       <header className="relative z-10 flex items-center justify-between px-4 sm:px-8 pt-4 pb-2">
         <button
@@ -203,7 +214,7 @@ export function NowPlayingOverlay({ onOpenMenu }: NowPlayingOverlayProps) {
 
         <button
           type="button"
-          onClick={() => onOpenMenu(currentSong)}
+          onClick={(e) => onOpenMenu(currentSong, e.currentTarget.getBoundingClientRect())}
           aria-label="More track options"
           className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition-colors"
         >
@@ -329,11 +340,12 @@ export function NowPlayingOverlay({ onOpenMenu }: NowPlayingOverlayProps) {
             <input
               type="range"
               min={0}
-              max={Math.max(durationMs, 1000)}
-              value={Math.min(positionMs, Math.max(durationMs, 1000))}
+              max={seekMax}
+              value={seekVal}
               onChange={(e) => seekToMs(Number(e.target.value))}
               aria-label="Seek position"
-              className="beatzz-slider w-full"
+              style={{ '--slider-pct': `${seekPct}%` } as React.CSSProperties}
+              className="beatzz-progress-slider w-full"
             />
             <div className="flex justify-between text-xs tabular-nums text-white/65">
               <span>{formatDuration(positionMs)}</span>
@@ -462,15 +474,20 @@ export function NowPlayingOverlay({ onOpenMenu }: NowPlayingOverlayProps) {
                 value={volume}
                 onChange={(e) => setVolume(Number(e.target.value))}
                 aria-label="Volume"
-                className="beatzz-slider w-full"
+                style={{ '--slider-pct': `${volPct}%` } as React.CSSProperties}
+                className="beatzz-progress-slider w-full"
               />
             </div>
 
             <button
               type="button"
-              onClick={() => setQueueOpen(true)}
-              aria-label="Open Queue"
-              className="min-w-[44px] min-h-[44px] px-3 flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold text-white/90 bg-white/10 hover:bg-white/20"
+              onClick={() => setQueueOpen(!queueOpen)}
+              aria-label={queueOpen ? 'Close Queue' : 'Open Queue'}
+              className={`min-w-[44px] min-h-[44px] px-3 flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                queueOpen
+                  ? 'bg-[#8EBBFF] text-[#181818]'
+                  : 'text-white/90 bg-white/10 hover:bg-white/20'
+              }`}
             >
               <ListMusic className="w-4 h-4" />
               <span>Queue</span>
@@ -494,6 +511,7 @@ export function NowPlayingOverlay({ onOpenMenu }: NowPlayingOverlayProps) {
           </div>
         </div>
       </main>
+      </div>
     </div>
   );
 }

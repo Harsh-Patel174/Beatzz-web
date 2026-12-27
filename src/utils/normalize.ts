@@ -42,16 +42,28 @@ const SOURCE_PRIORITY: Record<AudioSource, number> = {
   ONLINE_SUPABASE: 90,
   ONLINE_JIOSAAVN: 85,
   ONLINE_AUDIUS: 75,
+  ONLINE_HEARTHIS: 72,
+  ONLINE_CCMIXTER: 68,
   ONLINE_OPENVERSE: 65,
   ONLINE_ARCHIVE: 60,
+  ONLINE_RADIO: 50,
   ONLINE_YTMUSIC: 35,
   ONLINE_MUSICBRAINZ: 30,
 };
+
+export const MIN_FULL_SONG_MS = 35_000;
+
+export function isFullLengthSong(song: Song): boolean {
+  if (song.isLocal || song.source === 'LOCAL' || song.source === 'ONLINE_RADIO') return true;
+  if (song.durationMs > 0 && song.durationMs <= MIN_FULL_SONG_MS) return false;
+  return true;
+}
 
 export function deduplicateSongs(songs: Song[]): Song[] {
   const map = new Map<string, Song>();
   for (const song of songs) {
     if (!song.title?.trim()) continue;
+    if (!isFullLengthSong(song)) continue;
     const key = makeTrackDedupeKey(song.title, song.artist || 'unknown');
     const existing = map.get(key);
     if (!existing) {
@@ -124,6 +136,15 @@ export function getSongBadge(song: Song): SourceBadgeInfo | null {
       return { label: '320 KBPS', tone: 'accent' };
     case 'ONLINE_AUDIUS':
       return { label: 'AUDIUS', tone: 'accent' };
+    case 'ONLINE_HEARTHIS':
+      return { label: 'HEARTHIS', tone: 'accent' };
+    case 'ONLINE_RADIO':
+      return { label: 'LIVE RADIO', tone: 'emerald' };
+    case 'ONLINE_CCMIXTER':
+      return {
+        label: song.license ? `CCMIXTER · ${song.license}` : 'CCMIXTER',
+        tone: 'amber',
+      };
     case 'ONLINE_OPENVERSE':
       return { label: 'OPENVERSE', tone: 'neutral' };
     case 'ONLINE_ARCHIVE':

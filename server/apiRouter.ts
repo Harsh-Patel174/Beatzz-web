@@ -647,6 +647,74 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     return true;
   }
 
+  // 11b. Hearthis.at Music API
+  if (pathname === '/api/hearthis/search') {
+    const targetUrl = `https://api.hearthis.at/search/${parsed.search}`;
+    await proxyJsonOrText(res, targetUrl, {
+      headers: { Accept: 'application/json', 'User-Agent': MB_USER_AGENT },
+    });
+    return true;
+  }
+
+  if (pathname === '/api/hearthis/feed') {
+    const targetUrl = `https://api.hearthis.at/feed/${parsed.search}`;
+    await proxyJsonOrText(res, targetUrl, {
+      headers: { Accept: 'application/json', 'User-Agent': MB_USER_AGENT },
+    });
+    return true;
+  }
+
+  if (pathname.startsWith('/api/hearthis/category/')) {
+    const cat = encodeURIComponent(
+      pathname.slice('/api/hearthis/category/'.length).replace(/[^a-z0-9_-]/gi, '')
+    );
+    const targetUrl = `https://api.hearthis.at/categories/${cat}/${parsed.search}`;
+    await proxyJsonOrText(res, targetUrl, {
+      headers: { Accept: 'application/json', 'User-Agent': MB_USER_AGENT },
+    });
+    return true;
+  }
+
+  // 11c. ccMixter Creative Commons Music API
+  if (pathname === '/api/ccmixter/query') {
+    const targetUrl = `https://ccmixter.org/api/query${parsed.search}`;
+    await proxyJsonOrText(res, targetUrl, {
+      headers: { Accept: 'application/json', 'User-Agent': MB_USER_AGENT },
+    });
+    return true;
+  }
+
+  // 11d. Radio Browser API (Bollywood / Hindi live radio failover)
+  if (pathname === '/api/radio/search') {
+    const hosts = [
+      'https://de1.api.radio-browser.info',
+      'https://nl1.api.radio-browser.info',
+      'https://at1.api.radio-browser.info',
+    ];
+    let lastError = 'Radio Browser unavailable';
+    for (const host of hosts) {
+      try {
+        const upstream = await fetch(`${host}/json/stations/search${parsed.search}`, {
+          headers: { Accept: 'application/json', 'User-Agent': MB_USER_AGENT },
+          signal: AbortSignal.timeout(7000),
+        });
+        if (upstream.ok) {
+          const text = await upstream.text();
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.end(text);
+          return true;
+        }
+        lastError = `Radio node ${host} returned ${upstream.status}`;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : 'Radio error';
+      }
+    }
+    sendJson(res, 502, { error: lastError });
+    return true;
+  }
+
   // 12. Audio Stream Proxy (for Web Audio EQ + CORS-clean offline saving)
   if (pathname === '/api/audio-proxy') {
     const targetRaw = parsed.searchParams.get('url');
@@ -675,16 +743,27 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       };
+      if (targetUrl.hostname.toLowerCase().endsWith('ccmixter.org')) {
+        reqHeaders['Referer'] = 'https://ccmixter.org/';
+      }
       const rangeHeader = req.headers.range;
       if (rangeHeader) {
         reqHeaders['Range'] = rangeHeader;
       }
 
-      const upstream = await fetch(targetUrl.toString(), {
-        headers: reqHeaders,
-        redirect: 'follow',
-        signal: AbortSignal.timeout(25000),
-      });
+      const connectController = new AbortController();
+      const connectTimer = setTimeout(() => connectController.abort(), 15000);
+
+      let upstream: Response;
+      try {
+        upstream = await fetch(targetUrl.toString(), {
+          headers: reqHeaders,
+          redirect: 'follow',
+          signal: connectController.signal,
+        });
+      } finally {
+        clearTimeout(connectTimer);
+      }
 
       res.statusCode = upstream.status;
       res.setHeader('Access-Control-Allow-Origin', '*');

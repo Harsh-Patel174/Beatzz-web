@@ -48,6 +48,8 @@ function buildStreamUrl(host: string, trackId: string): string {
 
 function mapAudiusTrack(raw: AudiusTrackRaw, host: string): Song | null {
   if (!raw.id || !raw.title) return null;
+  const durationMs = typeof raw.duration === 'number' ? raw.duration * 1000 : 0;
+  if (durationMs > 0 && durationMs <= 35_000) return null;
   const artwork =
     raw.artwork?.['480x480'] || raw.artwork?.['1000x1000'] || raw.artwork?.['150x150'];
   const streamUrl = buildStreamUrl(host, raw.id);
@@ -57,7 +59,7 @@ function mapAudiusTrack(raw: AudiusTrackRaw, host: string): Song | null {
     title: raw.title.trim(),
     artist: raw.user?.name?.trim() || raw.user?.handle || 'Audius Artist',
     artistId: raw.user?.id ? `audius_user_${raw.user.id}` : undefined,
-    durationMs: typeof raw.duration === 'number' ? raw.duration * 1000 : 0,
+    durationMs,
     artworkUrl: artwork,
     streamUrl,
     source: 'ONLINE_AUDIUS',

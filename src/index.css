@@ -46,7 +46,7 @@ html.light {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     background-color: var(--bg);
     color: var(--text-primary);
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   h1, h2, h3, .font-display {
@@ -116,4 +116,61 @@ input[type='range'].beatzz-slider::-moz-range-thumb {
   border: none;
   border-radius: 9999px;
   background: var(--accent);
+}
+
+/* Filled progress slider (Now Playing seek & volume bars) */
+input[type='range'].beatzz-progress-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].beatzz-progress-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    #8EBBFF 0%,
+    #8EBBFF var(--slider-pct, 0%),
+    rgba(255, 255, 255, 0.18) var(--slider-pct, 0%),
+    rgba(255, 255, 255, 0.18) 100%
+  );
+}
+
+input[type='range'].beatzz-progress-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s ease;
+}
+
+input[type='range'].beatzz-progress-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.16);
+}
+
+input[type='range'].beatzz-progress-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+input[type='range'].beatzz-progress-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 9999px;
+  background: #8EBBFF;
+}
+
+input[type='range'].beatzz-progress-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
 }

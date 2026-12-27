@@ -2,14 +2,18 @@ import type { PreferredQuality, SearchSourceFilter, Song } from '../types/music.
 import {
   decodeHtmlEntities,
   deduplicateSongs,
+  isFullLengthSong,
   normalizeText,
   pickStreamUrlForQuality,
 } from '../utils/normalize.ts';
 import { archiveProvider } from './archiveProvider.ts';
 import { audiusProvider } from './audiusProvider.ts';
+import { ccmixterProvider } from './ccmixterProvider.ts';
+import { hearthisProvider } from './hearthisProvider.ts';
 import { isJioSaavnRateLimited, jioSaavnProvider } from './jiosaavnProvider.ts';
 import { musicBrainzProvider } from './musicbrainzProvider.ts';
 import { openverseProvider } from './openverseProvider.ts';
+import { radioBrowserProvider } from './radioBrowserProvider.ts';
 import { supabaseCatalogProvider } from './supabaseProvider.ts';
 import { ytMusicProvider } from './ytmusicProvider.ts';
 import { persistence } from '../storage/db.ts';
@@ -18,6 +22,139 @@ export interface CompositeSearchResult {
   songs: Song[];
   hasMore: boolean;
   warnings: string[];
+}
+
+const REMIX_OR_VARIANT_RE =
+  /\b(remix|mashup|non[- ]?stop|jukebox|megamix|dj\s+\w+|slowed|reverb|lofi|lo-fi|fingerstyle|cover|karaoke|instrumental|8d\s+audio|nightcore|sped\s+up|bootleg|club\s+mix|revisit(?:ed)?|unplugged|ringtone)\b/i;
+
+const COMPILATION_RE =
+  /\b(all songs|back to back|top \d+|best of|1 hour|audio jukebox|full album|radio ceylon|vividh bharati)\b/i;
+
+const MIN_MATCH_SCORE = 70;
+
+export function scorePlayableMatch(
+  cand: Song,
+  targetTitle: string,
+  targetArtist: string,
+  expectedDurationMs?: number
+): number {
+  if (cand.source === 'ONLINE_RADIO') return -100;
+
+  const cleanTitle =
+    decodeHtmlEntities(targetTitle)
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+      .split(/\s+[-|•]\s+/)[0]
+      .trim() || targetTitle.trim();
+
+  const targetArtists = decodeHtmlEntities(targetArtist)
+    .split(/[,&]|feat\.|ft\./i)
+    .map((a) => normalizeText(a))
+    .filter((a) => a && a !== 'unknown artist');
+  const hasKnownArtist = targetArtists.length > 0;
+
+  const normTargetTitle = normalizeText(cleanTitle);
+  const targetWantsVariant = REMIX_OR_VARIANT_RE.test(targetTitle);
+
+  const candCleanTitle =
+    decodeHtmlEntities(cand.title)
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+      .split(/\s+[-|•_]\s+|\s*_\s*/)[0]
+      .trim() || cand.title;
+  const ct = normalizeText(candCleanTitle);
+  const ctFull = normalizeText(cand.title);
+  const ca = normalizeText(cand.artist);
+
+  if (!ctFull || !normTargetTitle) return -100;
+
+  // 1. Strict Remix / Mashup / Cover / Ringtone / Compilation rejection
+  if (
+    !targetWantsVariant &&
+    (REMIX_OR_VARIANT_RE.test(cand.title) || REMIX_OR_VARIANT_RE.test(cand.artist))
+  ) {
+    return -80;
+  }
+  if (COMPILATION_RE.test(cand.title)) {
+    return -80;
+  }
+
+  // 2. Title similarity
+  let score = 0;
+  const targetTokens = normTargetTitle.split(' ').filter((w) => w.length >= 2);
+  const candCleanTokens = ct.split(' ').filter((w) => w.length >= 2);
+  const candFullTokenSet = new Set(ctFull.split(' ').filter(Boolean));
+  const matchedTokens = targetTokens.filter((w) => candFullTokenSet.has(w));
+  const tokenCoverage = targetTokens.length > 0 ? matchedTokens.length / targetTokens.length : 0;
+
+  if (ct === normTargetTitle || ctFull === normTargetTitle) {
+    score += 65;
+  } else if (ct.startsWith(normTargetTitle) && tokenCoverage === 1) {
+    // Handles uploader titles like "Khushi Jab Bhi Teri Main Kam Dekhta Hun _ Jubin Nautiyal"
+    // while rejecting short-title collisions like "Dil" matching "Dil Mein Ho Tum"
+    const extraRatio =
+      candCleanTokens.length > 0 ? targetTokens.length / candCleanTokens.length : 0;
+    if (targetTokens.length <= 2 && extraRatio < 0.65) {
+      return -40;
+    }
+    score += 52;
+  } else if (
+    (ct.includes(normTargetTitle) || normTargetTitle.includes(ct)) &&
+    tokenCoverage === 1 &&
+    targetTokens.length >= 2
+  ) {
+    const extraRatio =
+      candCleanTokens.length > 0 ? targetTokens.length / candCleanTokens.length : 0;
+    if (extraRatio < 0.5) {
+      return -40;
+    }
+    score += 48;
+  } else {
+    // Reject partial/loose title matches ("similar" or random songs)
+    return -40;
+  }
+
+  // 3. Mandatory Artist Verification when artist is known
+  if (hasKnownArtist) {
+    let exactArtist = false;
+    let partialArtist = false;
+
+    for (const ta of targetArtists) {
+      const taTokens = ta.split(' ').filter((w) => w.length >= 2);
+      if (ca === ta) {
+        exactArtist = true;
+        break;
+      }
+      if (
+        ca.includes(ta) ||
+        ta.includes(ca) ||
+        ctFull.includes(ta) ||
+        (taTokens.length >= 2 && taTokens.every((t) => ca.includes(t) || ctFull.includes(t)))
+      ) {
+        partialArtist = true;
+      }
+    }
+
+    if (exactArtist) {
+      score += 35;
+    } else if (partialArtist) {
+      score += 24;
+    } else {
+      // Same title by a different artist -> reject instead of playing wrong song
+      return -50;
+    }
+  }
+
+  // 4. Duration sanity check (reject >30s mismatch when duration is known)
+  if (expectedDurationMs && expectedDurationMs > 0 && cand.durationMs > 0) {
+    const diffMs = Math.abs(expectedDurationMs - cand.durationMs);
+    if (diffMs > 30_000) return -40;
+    if (diffMs < 8_000) score += 8;
+  }
+
+  // 5. Official catalog bonus
+  if (cand.source === 'ONLINE_JIOSAAVN' || cand.source === 'ONLINE_SUPABASE') score += 12;
+  if (cand.source === 'ONLINE_AUDIUS') score += 4;
+
+  return score;
 }
 
 export class CompositeMusicProvider {
@@ -42,6 +179,21 @@ export class CompositeMusicProvider {
       if (res.error) warnings.push(res.error);
       return { songs: res.songs, hasMore: res.hasMore, warnings };
     }
+    if (filter === 'HEARTHIS') {
+      const res = await hearthisProvider.searchSongs(cleanQuery, page, 20);
+      if (res.error) warnings.push(res.error);
+      return { songs: res.songs, hasMore: res.hasMore, warnings };
+    }
+    if (filter === 'CCMIXTER') {
+      const res = await ccmixterProvider.searchSongs(cleanQuery, page, 20);
+      if (res.error) warnings.push(res.error);
+      return { songs: res.songs, hasMore: res.hasMore, warnings };
+    }
+    if (filter === 'RADIO') {
+      const res = await radioBrowserProvider.searchSongs(cleanQuery, page, 20);
+      if (res.error) warnings.push(res.error);
+      return { songs: res.songs, hasMore: res.hasMore, warnings };
+    }
     if (filter === 'OPENVERSE') {
       const res = await openverseProvider.searchSongs(cleanQuery, page, 20);
       if (res.error) warnings.push(res.error);
@@ -63,18 +215,35 @@ export class CompositeMusicProvider {
       return { songs: res.songs, hasMore: res.hasMore, warnings };
     }
 
+    const wantsHindiRadio =
+      page === 0 && /\b(bollywood|hindi|punjabi|radio|desi|90s|arijit|kishore|kumar sanu)\b/i.test(cleanQuery);
+
     // ALL: run concurrent search across playable sources + silent Supabase catalog inclusion
-    const [saavnRes, audiusRes, openverseRes, archiveRes, supabaseRes, ytRes] =
-      await Promise.allSettled([
-        jioSaavnProvider.searchSongs(cleanQuery, page, limitPerSource),
-        audiusProvider.searchSongs(cleanQuery, page, Math.min(limitPerSource, 10)),
-        openverseProvider.searchSongs(cleanQuery, page, 8),
-        archiveProvider.searchSongs(cleanQuery, page, 6),
-        supabaseCatalogProvider.searchSongs(cleanQuery, page, 10),
-        page === 0
-          ? ytMusicProvider.searchSongs(cleanQuery, 0, 8)
-          : Promise.resolve({ songs: [], hasMore: false }),
-      ]);
+    const [
+      saavnRes,
+      audiusRes,
+      hearthisRes,
+      ccmixterRes,
+      openverseRes,
+      archiveRes,
+      supabaseRes,
+      radioRes,
+      ytRes,
+    ] = await Promise.allSettled([
+      jioSaavnProvider.searchSongs(cleanQuery, page, limitPerSource),
+      audiusProvider.searchSongs(cleanQuery, page, Math.min(limitPerSource, 10)),
+      hearthisProvider.searchSongs(cleanQuery, page, Math.min(limitPerSource, 10)),
+      ccmixterProvider.searchSongs(cleanQuery, page, 8),
+      openverseProvider.searchSongs(cleanQuery, page, 8),
+      archiveProvider.searchSongs(cleanQuery, page, 6),
+      supabaseCatalogProvider.searchSongs(cleanQuery, page, 10),
+      wantsHindiRadio
+        ? radioBrowserProvider.searchSongs(cleanQuery, 0, 4)
+        : Promise.resolve({ songs: [], hasMore: false }),
+      page === 0
+        ? ytMusicProvider.searchSongs(cleanQuery, 0, 8)
+        : Promise.resolve({ songs: [], hasMore: false }),
+    ]);
 
     const allSongs: Song[] = [];
     let hasMore = false;
@@ -92,8 +261,11 @@ export class CompositeMusicProvider {
     collect(saavnRes);
     collect(supabaseRes);
     collect(audiusRes);
+    collect(hearthisRes);
+    collect(ccmixterRes);
     collect(openverseRes);
     collect(archiveRes);
+    collect(radioRes);
     collect(ytRes);
 
     const deduped = deduplicateSongs(allSongs);
@@ -112,12 +284,13 @@ export class CompositeMusicProvider {
 
   /**
    * Matches metadata-only tracks (YT Music, MusicBrainz, Spotify/YT imported tracks)
-   * to a playable audio stream from JioSaavn, Audius, Openverse, Archive, or Supabase catalog.
+   * to an authentic playable audio stream without substituting random songs or remixes.
    */
   async matchPlayableTrack(
     title: string,
     artist: string,
-    quality: PreferredQuality = 'HIGH_320'
+    quality: PreferredQuality = 'HIGH_320',
+    expectedDurationMs?: number
   ): Promise<Song | null> {
     const cleanTitle =
       decodeHtmlEntities(title)
@@ -131,70 +304,59 @@ export class CompositeMusicProvider {
       Boolean(primaryArtist) && primaryArtist.toLowerCase() !== 'unknown artist';
     const fullQuery = hasKnownArtist ? `${cleanTitle} ${primaryArtist}` : cleanTitle;
 
-    const normTargetTitle = normalizeText(cleanTitle);
-    const normTargetArtist = normalizeText(primaryArtist);
-
-    const scoreCandidate = (cand: Song): number => {
-      const ct = normalizeText(cand.title);
-      const ca = normalizeText(cand.artist);
-      let score = 0;
-      if (ct === normTargetTitle) score += 60;
-      else if (ct.includes(normTargetTitle) || normTargetTitle.includes(ct)) score += 32;
-      if (hasKnownArtist) {
-        if (ca === normTargetArtist) score += 30;
-        else if (
-          ca.includes(normTargetArtist) ||
-          normTargetArtist.includes(ca) ||
-          ct.includes(normTargetArtist)
-        ) {
-          score += 18;
-        }
-      }
-      if (cand.source === 'ONLINE_JIOSAAVN' || cand.source === 'ONLINE_SUPABASE') score += 12;
-      if (cand.source === 'ONLINE_AUDIUS') score += 6;
-      return score;
-    };
+    const scoreCandidate = (cand: Song): number =>
+      scorePlayableMatch(cand, title, artist, expectedDurationMs);
 
     const runQuery = async (q: string): Promise<Song[]> => {
-      const [supaRes, saavnRes, audiusRes, archiveRes] = await Promise.allSettled([
-        supabaseCatalogProvider.searchSongs(q, 0, 5),
-        !isJioSaavnRateLimited()
-          ? jioSaavnProvider.searchSongs(q, 0, 6)
-          : Promise.resolve({ songs: [], hasMore: false }),
-        audiusProvider.searchSongs(q, 0, 6),
-        archiveProvider.searchSongs(q, 0, 5),
-      ]);
+      const [supaRes, saavnRes, audiusRes, hearthisRes, ccmixterRes, archiveRes] =
+        await Promise.allSettled([
+          supabaseCatalogProvider.searchSongs(q, 0, 5),
+          !isJioSaavnRateLimited()
+            ? jioSaavnProvider.searchSongs(q, 0, 6)
+            : Promise.resolve({ songs: [], hasMore: false }),
+          audiusProvider.searchSongs(q, 0, 6),
+          hearthisProvider.searchSongs(q, 0, 5),
+          ccmixterProvider.searchSongs(q, 0, 4),
+          archiveProvider.searchSongs(q, 0, 5),
+        ]);
 
       const found: Song[] = [];
       if (supaRes.status === 'fulfilled') found.push(...supaRes.value.songs);
       if (saavnRes.status === 'fulfilled') found.push(...saavnRes.value.songs);
       if (audiusRes.status === 'fulfilled') found.push(...audiusRes.value.songs);
+      if (hearthisRes.status === 'fulfilled') found.push(...hearthisRes.value.songs);
+      if (ccmixterRes.status === 'fulfilled') found.push(...ccmixterRes.value.songs);
       if (archiveRes.status === 'fulfilled') found.push(...archiveRes.value.songs);
       return found;
     };
 
     let candidates = await runQuery(fullQuery);
-    const hasStrongMatch = candidates.some((c) => scoreCandidate(c) >= 32);
+    const hasStrongMatch = candidates.some((c) => scoreCandidate(c) >= MIN_MATCH_SCORE);
 
     // Fallback 1: title-only query (handles multi-artist or soundtrack subtitle mismatches)
-    if ((!hasStrongMatch || candidates.length === 0) && cleanTitle !== fullQuery) {
+    if (!hasStrongMatch && cleanTitle !== fullQuery) {
       const titleCandidates = await runQuery(cleanTitle);
       candidates = [...candidates, ...titleCandidates];
     }
 
     // Fallback 2: Openverse Jamendo search
-    if (candidates.length === 0) {
+    if (!candidates.some((c) => scoreCandidate(c) >= MIN_MATCH_SCORE)) {
       const ovRes = await openverseProvider.searchSongs(cleanTitle, 0, 5);
-      candidates.push(...ovRes.songs);
+      candidates = [...candidates, ...ovRes.songs];
     }
 
-    if (candidates.length === 0) return null;
+    // Filter out random songs, DJ mashups, remixes, and short <=35s clips
+    const qualified = candidates
+      .filter((cand) => isFullLengthSong(cand))
+      .map((cand) => ({ cand, score: scoreCandidate(cand) }))
+      .filter((entry) => entry.score >= MIN_MATCH_SCORE)
+      .sort((a, b) => b.score - a.score);
 
-    candidates.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+    if (qualified.length === 0) return null;
 
-    // Try top candidates in order until one resolves a valid playable stream URL
-    for (const candidate of candidates.slice(0, 4)) {
-      const resolved = await this.resolvePlayableUrl(candidate, quality);
+    // Try top qualified candidates in order until one resolves a valid playable stream URL
+    for (const { cand } of qualified.slice(0, 4)) {
+      const resolved = await this.resolvePlayableUrl(cand, quality);
       if (resolved.url) {
         return resolved.resolvedSong;
       }
@@ -233,11 +395,16 @@ export class CompositeMusicProvider {
 
     // 3. Metadata-only sources (YT Music / MusicBrainz) -> match to playable provider
     if (song.source === 'ONLINE_YTMUSIC' || song.source === 'ONLINE_MUSICBRAINZ') {
-      const matched = await this.matchPlayableTrack(song.title, song.artist, quality);
+      const matched = await this.matchPlayableTrack(
+        song.title,
+        song.artist,
+        quality,
+        song.durationMs
+      );
       if (!matched) {
         return {
           resolvedSong: song,
-          error: `No playable stream found for "${song.title}".`,
+          error: `Exact full-length stream for "${song.title}" is currently unavailable.`,
         };
       }
       const url = pickStreamUrlForQuality(matched, quality) || matched.streamUrl;

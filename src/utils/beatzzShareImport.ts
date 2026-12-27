@@ -48,7 +48,12 @@ export async function resolveBeatzzPlaylistSongs(
     const batch = needsMatching.slice(i, i + 3);
     const results = await Promise.allSettled(
       batch.map((entry) =>
-        compositeProvider.matchPlayableTrack(entry.song.title, entry.song.artist, quality)
+        compositeProvider.matchPlayableTrack(
+          entry.song.title,
+          entry.song.artist,
+          quality,
+          entry.song.durationMs
+        )
       )
     );
     results.forEach((res, idx) => {
