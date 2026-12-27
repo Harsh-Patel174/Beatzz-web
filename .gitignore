@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build outputs & TypeScript cache
+dist/
+*.tsbuildinfo
+
+# Environment variables (keep .env.example)
+.env
+.env.local
+.env.*.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
