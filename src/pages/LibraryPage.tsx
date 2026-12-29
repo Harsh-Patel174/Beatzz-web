@@ -282,27 +282,6 @@ export function LibraryPage({ onOpenMenu }: LibraryPageProps) {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              void (async () => {
-                setReloading(true);
-                try {
-                  await reloadLibrary();
-                } finally {
-                  setReloading(false);
-                }
-              })();
-            }}
-            disabled={reloading}
-            aria-label="Reload library"
-            title="Reload & sync library"
-            className="min-h-[44px] px-4 rounded-xl bg-[var(--surface)] border border-[var(--stroke)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center gap-1.5 disabled:opacity-60"
-          >
-            <RefreshCw className={`w-4 h-4 text-[var(--accent)] ${reloading ? 'animate-spin' : ''}`} />
-            Reload
-          </button>
-
-          <button
-            type="button"
             onClick={() => setShowCreateForm((v) => !v)}
             className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--on-accent)] text-sm font-semibold flex items-center gap-1.5"
           >
@@ -477,35 +456,58 @@ export function LibraryPage({ onOpenMenu }: LibraryPageProps) {
         </form>
       )}
 
-      {/* Library Section Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1" role="tablist">
-        {(
-          [
-            { id: 'playlists', label: `Playlists (${playlists.length})`, icon: ListMusic },
-            { id: 'favorites', label: `Liked Songs (${favorites.length})`, icon: Heart },
-            { id: 'local', label: `Local Music (${localSongs.length})`, icon: FolderUp },
-            { id: 'offline', label: `Offline (${offlineSongs.length})`, icon: Download },
-          ] as const
-        ).map(({ id, label, icon: Icon }) => {
-          const active = tab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setTab(id)}
-              className={`min-h-[44px] px-4 rounded-full text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition-colors ${
-                active
-                  ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                  : 'bg-[var(--surface)] border border-[var(--stroke)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {label}
-            </button>
-          );
-        })}
+      {/* Library Section Tabs + Reload Button */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="flex items-center gap-2" role="tablist">
+          {(
+            [
+              { id: 'playlists', label: `Playlists (${playlists.length})`, icon: ListMusic },
+              { id: 'favorites', label: `Liked Songs (${favorites.length})`, icon: Heart },
+              { id: 'local', label: `Local Music (${localSongs.length})`, icon: FolderUp },
+              { id: 'offline', label: `Offline (${offlineSongs.length})`, icon: Download },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(id)}
+                className={`min-h-[44px] px-4 rounded-full text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                    : 'bg-[var(--surface)] border border-[var(--stroke)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            void (async () => {
+              setReloading(true);
+              try {
+                await reloadLibrary();
+              } finally {
+                setReloading(false);
+              }
+            })();
+          }}
+          disabled={reloading}
+          aria-label="Reload library"
+          title="Reload & sync library"
+          className="min-h-[44px] px-4 rounded-full bg-[var(--surface)] border border-[var(--stroke)] text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center gap-2 whitespace-nowrap transition-colors disabled:opacity-60 shrink-0"
+        >
+          <RefreshCw className={`w-4 h-4 text-[var(--accent)] ${reloading ? 'animate-spin' : ''}`} />
+          Reload
+        </button>
       </div>
 
       {/* Playlists Tab */}
