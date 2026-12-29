@@ -9,6 +9,7 @@ import {
   ListMusic,
   Play,
   Plus,
+  RefreshCw,
   Share2,
   Trash2,
 } from 'lucide-react';
@@ -49,9 +50,11 @@ export function LibraryPage({ onOpenMenu }: LibraryPageProps) {
     openDetail,
     preferredQuality,
     showToast,
+    reloadLibrary,
   } = useBeatzz();
 
   const [tab, setTab] = useState<LibraryTab>('playlists');
+  const [reloading, setReloading] = useState(false);
   const [newPlName, setNewPlName] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
 
@@ -277,6 +280,27 @@ export function LibraryPage({ onOpenMenu }: LibraryPageProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              void (async () => {
+                setReloading(true);
+                try {
+                  await reloadLibrary();
+                } finally {
+                  setReloading(false);
+                }
+              })();
+            }}
+            disabled={reloading}
+            aria-label="Reload library"
+            title="Reload & sync library"
+            className="min-h-[44px] px-4 rounded-xl bg-[var(--surface)] border border-[var(--stroke)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center gap-1.5 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 text-[var(--accent)] ${reloading ? 'animate-spin' : ''}`} />
+            Reload
+          </button>
+
           <button
             type="button"
             onClick={() => setShowCreateForm((v) => !v)}

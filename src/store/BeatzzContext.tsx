@@ -147,6 +147,7 @@ interface BeatzzContextValue {
   signInWithGoogle: () => Promise<void>;
   signOutGoogle: () => Promise<void>;
   syncNow: () => Promise<void>;
+  reloadLibrary: () => Promise<void>;
 }
 
 const BeatzzContext = createContext<BeatzzContextValue | null>(null);
@@ -361,6 +362,27 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
   const syncNow = useCallback(async () => {
     await runCloudSync(authUserRef.current, true);
   }, [runCloudSync]);
+
+  const reloadLibrary = useCallback(async () => {
+    const [favs, pls, locals, offlines] = await Promise.all([
+      persistence.getFavorites(),
+      persistence.getPlaylists(),
+      persistence.getLocalSongs(),
+      persistence.getOfflineSongs(),
+    ]);
+    favoritesRef.current = favs;
+    playlistsRef.current = pls;
+    setFavorites(favs);
+    setPlaylists(pls);
+    setLocalSongs(locals);
+    setOfflineSongs(offlines);
+
+    if (authUserRef.current) {
+      await runCloudSync(authUserRef.current, true);
+    } else {
+      showToast('Library reloaded', 'success');
+    }
+  }, [runCloudSync, showToast]);
 
   // Load persisted IndexedDB data & init catalog / Google auth listener on mount
   useEffect(() => {
@@ -1395,6 +1417,7 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
     signInWithGoogle,
     signOutGoogle,
     syncNow,
+    reloadLibrary,
   };
 
   return <BeatzzContext.Provider value={value}>{children}</BeatzzContext.Provider>;
