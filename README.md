@@ -1,5 +1,7 @@
 # Beatzz Web
 
+Live at: https://beatzz-web.onrender.com/
+
 A responsive web version of **Beatzz**, a modern music streaming and discovery web application built with React, TypeScript, Vite, Tailwind CSS, a lightweight server-side API proxy, Web Audio API FX, and IndexedDB/localStorage persistence.
 
 ## Features
