@@ -46,6 +46,16 @@ describe('Beatzz core utilities', () => {
     const losslessBadge = getSongBadge(losslessSupa);
     expect(losslessBadge?.label).toBe('LOSSLESS');
     expect(losslessBadge?.label.toLowerCase()).not.toContain('supabase');
+
+    expect(
+      getSongBadge({
+        id: 'saavn_2',
+        title: 'Track',
+        artist: 'Artist',
+        durationMs: 200000,
+        source: 'ONLINE_JIOSAAVN',
+      })
+    ).toBeNull();
   });
 
   it('parses LRC synced lyrics timestamps accurately', () => {

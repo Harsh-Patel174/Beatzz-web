@@ -132,7 +132,7 @@ export function getSongBadge(song: Song): SourceBadgeInfo | null {
   }
   switch (song.source) {
     case 'ONLINE_JIOSAAVN':
-      return { label: '320 KBPS', tone: 'accent' };
+      return null;
     case 'ONLINE_AUDIUS':
       return { label: 'AUDIUS', tone: 'accent' };
     case 'ONLINE_HEARTHIS':
