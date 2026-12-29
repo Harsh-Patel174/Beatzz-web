@@ -416,29 +416,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     return true;
   }
 
-  // 5. Internet Archive Audio API
-  if (pathname === '/api/archive/search') {
-    const targetUrl = `https://archive.org/advancedsearch.php${parsed.search}`;
-    await proxyJsonOrText(res, targetUrl, {
-      headers: { Accept: 'application/json', 'User-Agent': MB_USER_AGENT },
-    });
-    return true;
-  }
-
-  if (pathname.startsWith('/api/archive/metadata/')) {
-    const identifier = decodeURIComponent(pathname.slice('/api/archive/metadata/'.length));
-    if (!identifier || identifier.includes('/')) {
-      sendJson(res, 400, { error: 'Invalid archive identifier' });
-      return true;
-    }
-    const targetUrl = `https://archive.org/metadata/${encodeURIComponent(identifier)}`;
-    await proxyJsonOrText(res, targetUrl, {
-      headers: { Accept: 'application/json', 'User-Agent': MB_USER_AGENT },
-    });
-    return true;
-  }
-
-  // 6. YouTube Music InnerTube (metadata discovery & playlist import only)
+  // 5. YouTube Music InnerTube (metadata discovery & playlist import only)
   if (pathname === '/api/ytmusic/search' && req.method === 'POST') {
     const rawBody = await readBody(req);
     let bodyObj: Record<string, unknown> = {};
@@ -452,7 +430,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       context: {
         client: {
           clientName: 'WEB_REMIX',
-          clientVersion: '1.20241106.01.00',
+          clientVersion: '1.20250101.01.00',
           hl: 'en',
           gl: 'US',
         },
@@ -466,7 +444,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
+          'Content-Type': 'application/json; charset=utf-8',
           Origin: 'https://music.youtube.com',
           Referer: 'https://music.youtube.com/',
           'User-Agent':
@@ -492,7 +470,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       context: {
         client: {
           clientName: 'WEB_REMIX',
-          clientVersion: '1.20241106.01.00',
+          clientVersion: '1.20250101.01.00',
           hl: 'en',
           gl: 'US',
         },
@@ -505,7 +483,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
+          'Content-Type': 'application/json; charset=utf-8',
           Origin: 'https://music.youtube.com',
           Referer: 'https://music.youtube.com/',
           'User-Agent':
@@ -631,12 +609,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
     const params = new URLSearchParams({
       action: 'query',
+      redirects: '1',
       titles: name,
       prop: 'pageimages',
-      piprop: 'thumbnail',
-      pithumbsize: '500',
-      redirects: '1',
       format: 'json',
+      pithumbsize: '640',
     });
     await proxyJsonOrText(res, `https://en.wikipedia.org/w/api.php?${params.toString()}`, {
       headers: {

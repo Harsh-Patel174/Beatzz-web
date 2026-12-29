@@ -174,6 +174,13 @@ function lsWrite<T>(key: string, val: T): void {
   }
 }
 
+function sanitizeSongForStorage(song: Song): Song {
+  if (song.source !== 'ONLINE_SUPABASE') return song;
+  // Never persist temporary signed URLs or storage keys for catalog tracks
+  const { streamUrl: _s, streamUrlsByQuality: _q, storageKey: _k, storageBucket: _b, ...safe } = song;
+  return { ...safe, needsResolution: true };
+}
+
 export const persistence = {
   // Theme
   getTheme(): ThemeMode {
@@ -234,7 +241,7 @@ export const persistence = {
     return items.sort((a, b) => (b._savedAt ?? 0) - (a._savedAt ?? 0));
   },
   async saveFavorite(song: Song) {
-    await idbSet(STORES.FAVORITES, song.id, { ...song, _savedAt: Date.now() });
+    await idbSet(STORES.FAVORITES, song.id, { ...sanitizeSongForStorage(song), _savedAt: Date.now() });
   },
   async removeFavorite(songId: string) {
     await idbDelete(STORES.FAVORITES, songId);
@@ -246,7 +253,10 @@ export const persistence = {
     return items.sort((a, b) => b.updatedAt - a.updatedAt);
   },
   async savePlaylist(playlist: PlaylistModel) {
-    await idbSet(STORES.PLAYLISTS, playlist.id, playlist);
+    await idbSet(STORES.PLAYLISTS, playlist.id, {
+      ...playlist,
+      songs: playlist.songs.map(sanitizeSongForStorage),
+    });
   },
   async deletePlaylist(id: string) {
     await idbDelete(STORES.PLAYLISTS, id);
@@ -258,13 +268,14 @@ export const persistence = {
     return items.sort((a, b) => b.playedAt - a.playedAt);
   },
   async recordPlay(song: Song): Promise<ListeningHistoryEntry> {
-    const existing = await idbGet<ListeningHistoryEntry>(STORES.HISTORY, song.id);
+    const safeSong = sanitizeSongForStorage(song);
+    const existing = await idbGet<ListeningHistoryEntry>(STORES.HISTORY, safeSong.id);
     const entry: ListeningHistoryEntry = {
-      song,
+      song: safeSong,
       playedAt: Date.now(),
       playCount: (existing?.playCount ?? 0) + 1,
     };
-    await idbSet(STORES.HISTORY, song.id, entry);
+    await idbSet(STORES.HISTORY, safeSong.id, entry);
     return entry;
   },
   async clearHistory() {
@@ -304,7 +315,7 @@ export const persistence = {
   },
   async saveOfflineSong(song: Song, blob: Blob) {
     await idbSet(STORES.AUDIO_BLOBS, `offline_${song.id}`, blob);
-    await idbSet(STORES.OFFLINE_SONGS, song.id, { ...song, isOfflineSaved: true });
+    await idbSet(STORES.OFFLINE_SONGS, song.id, { ...sanitizeSongForStorage(song), isOfflineSaved: true });
   },
   async removeOfflineSong(songId: string) {
     await idbDelete(STORES.OFFLINE_SONGS, songId);
@@ -320,7 +331,10 @@ export const persistence = {
     return entry?.songs;
   },
   async setCatalogCache(key: string, songs: Song[]) {
-    await idbSet(STORES.CATALOG_CACHE, key, { songs, updatedAt: Date.now() });
+    await idbSet(STORES.CATALOG_CACHE, key, {
+      songs: songs.map(sanitizeSongForStorage),
+      updatedAt: Date.now(),
+    });
   },
   async clearCatalogCache() {
     await idbClear(STORES.CATALOG_CACHE);

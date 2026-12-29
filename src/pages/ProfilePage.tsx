@@ -1,9 +1,15 @@
 import { useMemo } from 'react';
 import {
+  AlertCircle,
+  CheckCircle2,
   Clock,
+  Cloud,
   Disc3,
+  Loader2,
+  LogOut,
   Moon,
   PictureInPicture2,
+  RefreshCw,
   RotateCcw,
   Sliders,
   Sparkles,
@@ -51,6 +57,13 @@ export function ProfilePage() {
     autoPipEnabled,
     setAutoPipEnabled,
     showToast,
+    authUser,
+    syncStatus,
+    lastSyncedAt,
+    syncError,
+    signInWithGoogle,
+    signOutGoogle,
+    syncNow,
   } = useBeatzz();
 
   const stats = useMemo(() => {
@@ -83,9 +96,144 @@ export function ProfilePage() {
           Profile & Settings
         </h1>
         <p className="text-sm text-[var(--text-secondary)] mt-0.5">
-          Customize theme, streaming quality, audio FX, and recommendation signals
+          Sync playlists &amp; likes across Web and Android, or customize theme and audio FX
         </p>
       </div>
+
+      {/* Account & Cross-Platform Sync */}
+      <section
+        className="rounded-2xl bg-[var(--surface)] border border-[var(--stroke)] p-4 sm:p-5 space-y-4"
+        aria-label="Account and cloud sync"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          {authUser ? (
+            <div className="flex items-center gap-3.5 min-w-0">
+              {authUser.avatarUrl ? (
+                <img
+                  src={authUser.avatarUrl}
+                  alt={authUser.fullName || authUser.email || 'Account avatar'}
+                  referrerPolicy="no-referrer"
+                  className="w-12 h-12 rounded-full object-cover border border-[var(--stroke)] shrink-0"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-full bg-[var(--accent-container)] text-[var(--accent)] font-display font-bold text-lg flex items-center justify-center shrink-0">
+                  {(authUser.fullName || authUser.email || 'B').slice(0, 1).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="font-display font-bold text-base text-[var(--text-primary)] truncate">
+                  {authUser.fullName || 'Beatzz Account'}
+                </p>
+                {authUser.email && (
+                  <p className="text-xs text-[var(--text-secondary)] truncate">{authUser.email}</p>
+                )}
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                  {syncStatus === 'syncing' ? (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--accent)] font-semibold">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Syncing playlists &amp; likes...
+                    </span>
+                  ) : syncStatus === 'error' ? (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--rose)] font-semibold">
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      {syncError || 'Sync failed'}
+                    </span>
+                  ) : syncStatus === 'synced' ? (
+                    <span
+                      title={
+                        lastSyncedAt
+                          ? `Last synced at ${new Date(lastSyncedAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}`
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1.5 text-[var(--emerald)] font-semibold"
+                    >
+                      <span className="inline-flex items-center">
+                        <Cloud className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-2.5 h-2.5 -ml-1 fill-[var(--surface)]" />
+                      </span>
+                      {`Synced • ${playlists.length} playlists, ${favorites.length} likes`}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)] font-medium">
+                      <Cloud className="w-3.5 h-3.5" />
+                      Ready to sync
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-[var(--accent-container)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                <Cloud className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display font-bold text-base text-[var(--text-primary)]">
+                  Sync Playlists &amp; Liked Songs
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  Sign in with Google to keep the exact same playlists and likes across Beatzz Web and Android.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {authUser ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void syncNow()}
+                  disabled={syncStatus === 'syncing'}
+                  className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--on-accent)] text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                  />
+                  Sync now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void signOutGoogle()}
+                  className="min-h-[44px] px-4 rounded-xl bg-[var(--surface-elevated)] border border-[var(--stroke)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-high)] inline-flex items-center gap-2"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Sign out
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                className="min-h-[44px] px-4 rounded-xl bg-white text-[#181818] border border-[var(--stroke)] hover:bg-neutral-100 text-sm font-bold inline-flex items-center gap-2.5 shadow-sm transition-colors"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.22 1.16-3.24 0-5.99-2.19-6.97-5.13H1.03v3.14C3.04 21.14 7.21 24 12 24Z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.03 14.02A7.2 7.2 0 0 1 4.65 12c0-.7.13-1.39.38-2.02V6.84H1.03A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.03 5.16l4-3.14Z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.5-3.5C18.07 1.19 15.3 0 12 0 7.21 0 3.04 2.86 1.03 6.84l4 3.14C6.01 6.94 8.76 4.75 12 4.75Z"
+                  />
+                </svg>
+                Continue with Google
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Listening Stats */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3" aria-label="Listening statistics">

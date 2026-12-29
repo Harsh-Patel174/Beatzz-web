@@ -45,7 +45,6 @@ const SOURCE_PRIORITY: Record<AudioSource, number> = {
   ONLINE_HEARTHIS: 72,
   ONLINE_CCMIXTER: 68,
   ONLINE_OPENVERSE: 65,
-  ONLINE_ARCHIVE: 60,
   ONLINE_RADIO: 50,
   ONLINE_YTMUSIC: 35,
   ONLINE_MUSICBRAINZ: 30,
@@ -147,11 +146,6 @@ export function getSongBadge(song: Song): SourceBadgeInfo | null {
       };
     case 'ONLINE_OPENVERSE':
       return { label: 'OPENVERSE', tone: 'neutral' };
-    case 'ONLINE_ARCHIVE':
-      return {
-        label: song.license ? `ARCHIVE · ${song.license}` : 'ARCHIVE',
-        tone: 'amber',
-      };
     case 'ONLINE_YTMUSIC':
       return { label: 'YT MUSIC', tone: 'neutral' };
     case 'ONLINE_MUSICBRAINZ':

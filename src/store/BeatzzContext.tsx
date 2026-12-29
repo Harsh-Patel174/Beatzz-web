@@ -8,6 +8,8 @@ import React, {
   useState,
 } from 'react';
 import type {
+  AuthUserProfile,
+  CloudSyncStatus,
   DetailView,
   EqualizerSettings,
   ListeningHistoryEntry,
@@ -17,6 +19,7 @@ import type {
   PreferredQuality,
   RecentSearchItem,
   RepeatMode,
+  SearchSourceFilter,
   SleepTimerState,
   Song,
   ThemeMode,
@@ -26,6 +29,7 @@ import { AudioEngine } from '../audio/AudioEngine.ts';
 import { compositeProvider } from '../providers/CompositeMusicProvider.ts';
 import { fetchLyricsForSong } from '../providers/supportingApis.ts';
 import { supabaseCatalogProvider } from '../providers/supabaseProvider.ts';
+import { cloudSyncRepository, formatFriendlySyncError } from '../repositories/cloudSyncRepository.ts';
 import { persistence } from '../storage/db.ts';
 
 interface ToastMessage {
@@ -43,6 +47,9 @@ interface BeatzzContextValue {
   setActiveTab: (tab: NavTab) => void;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
+  searchSourceFilter: SearchSourceFilter;
+  setSearchSourceFilter: (filter: SearchSourceFilter) => void;
+  openSearchWithFilter: (query: string, filter?: SearchSourceFilter) => void;
   detailView: DetailView | null;
   openDetail: (view: DetailView) => void;
   closeDetail: () => void;
@@ -131,6 +138,15 @@ interface BeatzzContextValue {
   updateInterests: (next: UserInterests) => void;
   resetRecommendationSignals: () => Promise<void>;
   loadLyrics: (song: Song) => Promise<void>;
+
+  // Account & Cloud Sync
+  authUser: AuthUserProfile | null;
+  syncStatus: CloudSyncStatus;
+  lastSyncedAt: number | null;
+  syncError: string | null;
+  signInWithGoogle: () => Promise<void>;
+  signOutGoogle: () => Promise<void>;
+  syncNow: () => Promise<void>;
 }
 
 const BeatzzContext = createContext<BeatzzContextValue | null>(null);
@@ -139,6 +155,7 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>(() => persistence.getTheme());
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchSourceFilter, setSearchSourceFilter] = useState<SearchSourceFilter>('ALL');
   const [detailView, setDetailView] = useState<DetailView | null>(null);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -189,6 +206,10 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
   const [history, setHistory] = useState<ListeningHistoryEntry[]>([]);
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>([]);
   const [interests, setInterests] = useState<UserInterests>(() => persistence.getInterests());
+  const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const engineRef = useRef<AudioEngine | null>(null);
   if (!engineRef.current) {
@@ -196,6 +217,14 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
   }
 
   // Mutable refs for event handlers
+  const authUserRef = useRef<AuthUserProfile | null>(null);
+  authUserRef.current = authUser;
+  const favoritesRef = useRef<Song[]>(favorites);
+  favoritesRef.current = favorites;
+  const playlistsRef = useRef<PlaylistModel[]>(playlists);
+  playlistsRef.current = playlists;
+  const localHydratedRef = useRef(false);
+  const lastSyncedUserIdRef = useRef<string | null>(null);
   const queueRef = useRef(queue);
   queueRef.current = queue;
   const queueIndexRef = useRef(queueIndex);
@@ -258,9 +287,84 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
     setDetailView(view);
   }, []);
   const closeDetail = useCallback(() => setDetailView(null), []);
+  const openSearchWithFilter = useCallback(
+    (query: string, filter: SearchSourceFilter = 'ALL') => {
+      setSearchQuery(query);
+      setSearchSourceFilter(filter);
+      setDetailView(null);
+      setActiveTab('search');
+    },
+    []
+  );
 
-  // Load persisted IndexedDB data & init anonymous Supabase catalog silently on mount
+  const runCloudSync = useCallback(
+    async (targetUser: AuthUserProfile | null = authUserRef.current, showSuccessToast = false) => {
+      if (!targetUser) return;
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        const merged = await cloudSyncRepository.syncAll(
+          targetUser.id,
+          playlistsRef.current,
+          favoritesRef.current
+        );
+        setPlaylists(merged.playlists);
+        setFavorites(merged.favorites);
+        setSyncStatus('synced');
+        setLastSyncedAt(Date.now());
+        if (showSuccessToast) {
+          showToast('Playlists & likes synced', 'success');
+        }
+      } catch (err) {
+        const msg = formatFriendlySyncError(err);
+        setSyncStatus('error');
+        setSyncError(msg);
+        if (showSuccessToast) {
+          showToast(msg, 'error');
+        }
+      }
+    },
+    [showToast]
+  );
+
+  const runCloudMutation = useCallback(async (op: (userId: string) => Promise<void>) => {
+    const user = authUserRef.current;
+    if (!user) return;
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      await op(user.id);
+      setSyncStatus('synced');
+      setLastSyncedAt(Date.now());
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(formatFriendlySyncError(err));
+    }
+  }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    const res = await supabaseCatalogProvider.signInWithGoogle();
+    if (res.error) {
+      showToast(res.error, 'error');
+    }
+  }, [showToast]);
+
+  const signOutGoogle = useCallback(async () => {
+    await supabaseCatalogProvider.signOutUser();
+    lastSyncedUserIdRef.current = null;
+    setAuthUser(null);
+    setSyncStatus('idle');
+    setSyncError(null);
+    showToast('Signed out', 'info');
+  }, [showToast]);
+
+  const syncNow = useCallback(async () => {
+    await runCloudSync(authUserRef.current, true);
+  }, [runCloudSync]);
+
+  // Load persisted IndexedDB data & init catalog / Google auth listener on mount
   useEffect(() => {
+    let active = true;
     void (async () => {
       const [favs, pls, locals, offlines, hist, recents] = await Promise.all([
         persistence.getFavorites(),
@@ -270,15 +374,43 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
         persistence.getHistory(),
         persistence.getRecentSearches(),
       ]);
+      if (!active) return;
+      favoritesRef.current = favs;
+      playlistsRef.current = pls;
+      localHydratedRef.current = true;
       setFavorites(favs);
       setPlaylists(pls);
       setLocalSongs(locals);
       setOfflineSongs(offlines);
       setHistory(hist);
       setRecentSearches(recents);
+
+      if (authUserRef.current && lastSyncedUserIdRef.current !== authUserRef.current.id) {
+        lastSyncedUserIdRef.current = authUserRef.current.id;
+        void runCloudSync(authUserRef.current);
+      }
     })();
-    void supabaseCatalogProvider.init();
-  }, []);
+
+    const unsubscribe = supabaseCatalogProvider.onAuthChange((user) => {
+      if (!active) return;
+      setAuthUser(user);
+      if (user) {
+        if (localHydratedRef.current && lastSyncedUserIdRef.current !== user.id) {
+          lastSyncedUserIdRef.current = user.id;
+          void runCloudSync(user);
+        }
+      } else {
+        lastSyncedUserIdRef.current = null;
+        setSyncStatus('idle');
+        setSyncError(null);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [runCloudSync]);
 
   const currentSong = useMemo(() => {
     if (queueIndex >= 0 && queueIndex < queue.length) {
@@ -890,13 +1022,15 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
         await persistence.removeFavorite(song.id);
         setFavorites((prev) => prev.filter((s) => s.id !== song.id));
         showToast('Removed from Liked Songs', 'info');
+        void runCloudMutation((uid) => cloudSyncRepository.toggleFavorite(uid, song, false));
       } else {
         await persistence.saveFavorite(song);
         setFavorites((prev) => [song, ...prev]);
         showToast('Added to Liked Songs', 'success');
+        void runCloudMutation((uid) => cloudSyncRepository.toggleFavorite(uid, song, true));
       }
     },
-    [favoriteSet, showToast]
+    [favoriteSet, runCloudMutation, showToast]
   );
 
   // Playlists
@@ -921,77 +1055,84 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
       };
       await persistence.savePlaylist(pl);
       setPlaylists((prev) => [pl, ...prev]);
+      void runCloudMutation((uid) => cloudSyncRepository.upsertPlaylist(uid, pl));
       return pl;
     },
-    []
+    [runCloudMutation]
   );
 
-  const renamePlaylist = useCallback(async (id: string, name: string, description?: string) => {
-    setPlaylists((prev) =>
-      prev.map((pl) => {
-        if (pl.id !== id) return pl;
-        const updated: PlaylistModel = {
-          ...pl,
-          name: name.trim() || pl.name,
-          description: description !== undefined ? description.trim() : pl.description,
-          updatedAt: Date.now(),
-        };
-        void persistence.savePlaylist(updated);
-        return updated;
-      })
-    );
-  }, []);
+  const renamePlaylist = useCallback(
+    async (id: string, name: string, description?: string) => {
+      const target = playlistsRef.current.find((p) => p.id === id);
+      if (!target) return;
+      const updated: PlaylistModel = {
+        ...target,
+        name: name.trim() || target.name,
+        description: description !== undefined ? description.trim() : target.description,
+        updatedAt: Date.now(),
+      };
+      await persistence.savePlaylist(updated);
+      setPlaylists((prev) => prev.map((pl) => (pl.id === id ? updated : pl)));
+      void runCloudMutation((uid) => cloudSyncRepository.updatePlaylistMetadata(uid, updated));
+    },
+    [runCloudMutation]
+  );
 
   const deletePlaylist = useCallback(
     async (id: string) => {
       await persistence.deletePlaylist(id);
       setPlaylists((prev) => prev.filter((pl) => pl.id !== id));
       showToast('Playlist deleted', 'info');
+      void runCloudMutation((uid) => cloudSyncRepository.deletePlaylist(uid, id));
     },
-    [showToast]
+    [runCloudMutation, showToast]
   );
 
   const addSongToPlaylist = useCallback(
     async (playlistId: string, song: Song) => {
-      setPlaylists((prev) =>
-        prev.map((pl) => {
-          if (pl.id !== playlistId) return pl;
-          if (pl.songs.some((s) => s.id === song.id)) {
-            showToast(`Already in "${pl.name}"`, 'info');
-            return pl;
-          }
-          const nextSongs = [...pl.songs, song];
-          const updated: PlaylistModel = {
-            ...pl,
-            songs: nextSongs,
-            artworkUrl: pl.artworkUrl || song.artworkUrl,
-            updatedAt: Date.now(),
-          };
-          void persistence.savePlaylist(updated);
-          showToast(`Added to "${pl.name}"`, 'success');
-          return updated;
-        })
-      );
+      const target = playlistsRef.current.find((p) => p.id === playlistId);
+      if (!target) return;
+      if (target.songs.some((s) => s.id === song.id)) {
+        showToast(`Already in "${target.name}"`, 'info');
+        return;
+      }
+      const nextSongs = [...target.songs, song];
+      const updated: PlaylistModel = {
+        ...target,
+        songs: nextSongs,
+        artworkUrl: target.artworkUrl || song.artworkUrl,
+        updatedAt: Date.now(),
+      };
+      await persistence.savePlaylist(updated);
+      setPlaylists((prev) => prev.map((pl) => (pl.id === playlistId ? updated : pl)));
+      showToast(`Added to "${target.name}"`, 'success');
+      void runCloudMutation((uid) => cloudSyncRepository.addSongToPlaylist(uid, updated, song));
     },
-    [showToast]
+    [runCloudMutation, showToast]
   );
 
-  const removeSongFromPlaylist = useCallback(async (playlistId: string, songIndex: number) => {
-    setPlaylists((prev) =>
-      prev.map((pl) => {
-        if (pl.id !== playlistId) return pl;
-        const nextSongs = pl.songs.filter((_, idx) => idx !== songIndex);
-        const updated: PlaylistModel = {
-          ...pl,
-          songs: nextSongs,
-          artworkUrl: nextSongs[0]?.artworkUrl,
-          updatedAt: Date.now(),
-        };
-        void persistence.savePlaylist(updated);
-        return updated;
-      })
-    );
-  }, []);
+  const removeSongFromPlaylist = useCallback(
+    async (playlistId: string, songIndex: number) => {
+      const target = playlistsRef.current.find((p) => p.id === playlistId);
+      if (!target) return;
+      const removedSong = target.songs[songIndex];
+      const nextSongs = target.songs.filter((_, idx) => idx !== songIndex);
+      const updated: PlaylistModel = {
+        ...target,
+        songs: nextSongs,
+        artworkUrl: nextSongs[0]?.artworkUrl,
+        updatedAt: Date.now(),
+      };
+      await persistence.savePlaylist(updated);
+      setPlaylists((prev) => prev.map((pl) => (pl.id === playlistId ? updated : pl)));
+      if (removedSong) {
+        void runCloudMutation((uid) =>
+          cloudSyncRepository.removeSongFromPlaylist(uid, updated, removedSong.id)
+        );
+      }
+    },
+    [runCloudMutation]
+  );
 
   const reorderPlaylistSong = useCallback(
     async (playlistId: string, fromIndex: number, toIndex: number) => {
@@ -1164,6 +1305,9 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
     setActiveTab,
     searchQuery,
     setSearchQuery,
+    searchSourceFilter,
+    setSearchSourceFilter,
+    openSearchWithFilter,
     detailView,
     openDetail,
     closeDetail,
@@ -1244,6 +1388,13 @@ export function BeatzzProvider({ children }: { children: React.ReactNode }) {
     updateInterests,
     resetRecommendationSignals,
     loadLyrics,
+    authUser,
+    syncStatus,
+    lastSyncedAt,
+    syncError,
+    signInWithGoogle,
+    signOutGoogle,
+    syncNow,
   };
 
   return <BeatzzContext.Provider value={value}>{children}</BeatzzContext.Provider>;

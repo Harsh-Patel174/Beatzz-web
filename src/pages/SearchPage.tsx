@@ -16,7 +16,6 @@ const SOURCE_CHIPS: Array<{ id: SearchSourceFilter; label: string }> = [
   { id: 'CCMIXTER', label: 'ccMixter' },
   { id: 'RADIO', label: 'Live Radio' },
   { id: 'OPENVERSE', label: 'Openverse' },
-  { id: 'ARCHIVE', label: 'Archive' },
   { id: 'YTMUSIC', label: 'YT Music' },
   { id: 'MUSICBRAINZ', label: 'MusicBrainz' },
 ];
@@ -29,6 +28,8 @@ export function SearchPage({ onOpenMenu }: SearchPageProps) {
   const {
     searchQuery: query,
     setSearchQuery: setQuery,
+    searchSourceFilter: sourceFilter,
+    setSearchSourceFilter: setSourceFilter,
     recentSearches,
     addRecentSearch,
     removeRecentSearch,
@@ -36,7 +37,6 @@ export function SearchPage({ onOpenMenu }: SearchPageProps) {
     openDetail,
   } = useBeatzz();
 
-  const [sourceFilter, setSourceFilter] = useState<SearchSourceFilter>('ALL');
   const [results, setResults] = useState<Song[]>([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -108,7 +108,7 @@ export function SearchPage({ onOpenMenu }: SearchPageProps) {
           Search
         </h1>
         <p className="text-sm text-[var(--text-secondary)] mt-0.5">
-          Search tracks across streaming catalogs, independent artists, and open archives
+          Search tracks across streaming catalogs and independent artist platforms
         </p>
       </div>
 
@@ -230,13 +230,26 @@ export function SearchPage({ onOpenMenu }: SearchPageProps) {
                       title: col.title,
                       subtitle: col.subtitle,
                       query: col.query,
+                      imageUrl: col.imageUrl,
                       gradient: col.gradient,
                     })
                   }
-                  className={`min-h-[88px] p-4 rounded-2xl bg-gradient-to-br ${col.gradient} border border-white/10 text-left hover:scale-[1.01] transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
+                  className="group relative overflow-hidden min-h-[100px] p-4 rounded-2xl bg-[var(--surface)] border border-white/10 text-left flex items-end transition-transform hover:scale-[1.01] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
-                  <p className="font-display font-bold text-white">{col.title}</p>
-                  <p className="text-xs text-white/75 mt-1">{col.subtitle}</p>
+                  <img
+                    src={col.imageUrl}
+                    alt={col.title}
+                    loading="lazy"
+                    className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/50 to-black/25"
+                  />
+                  <div className="relative z-10">
+                    <p className="font-display font-bold text-white drop-shadow-sm">{col.title}</p>
+                    <p className="text-xs text-white/85 mt-1 drop-shadow-sm">{col.subtitle}</p>
+                  </div>
                 </button>
               ))}
             </div>
@@ -246,8 +259,15 @@ export function SearchPage({ onOpenMenu }: SearchPageProps) {
         /* Live Results */
         <div className="space-y-4">
           {warnings.length > 0 && (
-            <div className="px-4 py-3 rounded-xl bg-[var(--amber)]/15 border border-[var(--amber)]/35 text-xs text-[var(--text-primary)]">
-              {warnings.join(' · ')}
+            <div className="px-4 py-3 rounded-xl bg-[var(--amber)]/15 border border-[var(--amber)]/35 text-xs text-[var(--text-primary)] flex items-center justify-between gap-3">
+              <span>{warnings.join(' · ')}</span>
+              <button
+                type="button"
+                onClick={() => void runSearch(query, sourceFilter, 0, false)}
+                className="min-h-[36px] px-3 rounded-lg bg-[var(--accent)] text-[var(--on-accent)] font-semibold shrink-0"
+              >
+                Retry
+              </button>
             </div>
           )}
 

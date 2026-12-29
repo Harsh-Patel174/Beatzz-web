@@ -71,10 +71,40 @@ export class YTMusicProvider implements MusicProvider {
         }),
         signal: AbortSignal.timeout(10000),
       });
-      if (!res.ok) {
-        return { songs: [], hasMore: false, error: `YT Music error (${res.status})` };
+      if (res.status === 429) {
+        return {
+          songs: [],
+          hasMore: false,
+          rateLimited: true,
+          error: 'YouTube Music rate limit reached (HTTP 429). Please retry in a moment.',
+        };
       }
-      const json = (await res.json()) as unknown;
+      if (res.status === 403) {
+        return {
+          songs: [],
+          hasMore: false,
+          error: 'YouTube Music blocked this request (HTTP 403). Please retry.',
+        };
+      }
+      if (!res.ok) {
+        return { songs: [], hasMore: false, error: `YouTube Music returned HTTP ${res.status}.` };
+      }
+
+      const rawText = await res.text();
+      let json: unknown;
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        const looksLikeCaptchaOrHtml = /<html|captcha|consent\.youtube|<!doctype/i.test(rawText);
+        return {
+          songs: [],
+          hasMore: false,
+          error: looksLikeCaptchaOrHtml
+            ? 'YouTube Music returned a verification/captcha page instead of JSON. Please retry.'
+            : 'YouTube Music returned an invalid non-JSON response. Please retry.',
+        };
+      }
+
       const renderers: YtRenderer[] = [];
       collectRenderers(json, renderers);
 

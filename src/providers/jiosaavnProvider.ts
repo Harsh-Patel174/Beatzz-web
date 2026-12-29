@@ -64,17 +64,25 @@ interface SaavnSongRaw {
   downloadUrl?: SaavnDownloadUrl[];
 }
 
+function upgradeStudioImage(url?: string): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed || /artist-default-/i.test(trimmed)) return undefined;
+  return trimmed.replace(/_(50x50|150x150)\./gi, '_500x500.');
+}
+
 function pickBestImage(images?: SaavnImage[] | string): string | undefined {
   if (!images) return undefined;
-  if (typeof images === 'string') return images;
+  if (typeof images === 'string') return upgradeStudioImage(images);
   if (!Array.isArray(images) || images.length === 0) return undefined;
   const preferred = ['500x500', '150x150', '50x50'];
   for (const q of preferred) {
     const match = images.find((img) => img.quality === q);
-    if (match?.url || match?.link) return match.url || match.link;
+    const candidate = upgradeStudioImage(match?.url || match?.link);
+    if (candidate) return candidate;
   }
   const last = images[images.length - 1];
-  return last?.url || last?.link;
+  return upgradeStudioImage(last?.url || last?.link);
 }
 
 function mapDownloadUrls(urls?: SaavnDownloadUrl[]): {

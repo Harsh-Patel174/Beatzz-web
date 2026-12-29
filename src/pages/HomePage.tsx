@@ -5,6 +5,7 @@ import {
   Disc3,
   Download,
   Flame,
+  Library,
   Loader2,
   Pause,
   Play,
@@ -21,10 +22,14 @@ import { useBeatzz } from '../store/BeatzzContext.tsx';
 import {
   clearDiscoveryCacheAndCooldown,
   FEATURED_ARTIST_NAMES,
+  fetchBlompLibrary,
   fetchTrendingNowStrictlySaavn,
+  fetchYtMusicShelf,
   loadHomeDiscovery,
   MOOD_COLLECTIONS,
+  YTMUSIC_HOME_SHELVES,
   type HomeDiscoveryBundle,
+  type YtMusicShelfConfig,
 } from '../repositories/discoveryRepository.ts';
 import {
   generateRecommendations,
@@ -109,6 +114,7 @@ export function HomePage({ onOpenMenu }: HomePageProps) {
     addRecentSearch,
     searchQuery,
     setSearchQuery,
+    openSearchWithFilter,
     setActiveTab,
     addToQueue,
     offlineSongs,
@@ -192,12 +198,15 @@ export function HomePage({ onOpenMenu }: HomePageProps) {
   const [loadingRecs, setLoadingRecs] = useState(true);
   const [recsError, setRecsError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [retryingBlomp, setRetryingBlomp] = useState(false);
+  const [retryingYtShelves, setRetryingYtShelves] = useState<Record<string, boolean>>({});
+  const pullStartYRef = useRef<number | null>(null);
 
-  const fetchDiscovery = useCallback(async () => {
+  const fetchDiscovery = useCallback(async (forceRefreshBlomp = false) => {
     setLoadingDiscovery(true);
     setDiscoveryError(null);
     try {
-      const data = await loadHomeDiscovery();
+      const data = await loadHomeDiscovery(forceRefreshBlomp);
       setBundle(data);
     } catch (err) {
       setDiscoveryError(err instanceof Error ? err.message : 'Unable to load discovery feed');
@@ -236,7 +245,7 @@ export function HomePage({ onOpenMenu }: HomePageProps) {
   const handleManualRefresh = async () => {
     setRefreshing(true);
     await clearDiscoveryCacheAndCooldown();
-    await Promise.all([fetchDiscovery(), fetchRecs()]);
+    await Promise.all([fetchDiscovery(true), fetchRecs()]);
     setRefreshing(false);
     showToast('Discovery feed refreshed', 'success');
   };
@@ -245,6 +254,47 @@ export function HomePage({ onOpenMenu }: HomePageProps) {
     await clearDiscoveryCacheAndCooldown();
     const trending = await fetchTrendingNowStrictlySaavn();
     setBundle((prev) => (prev ? { ...prev, trendingNow: trending } : prev));
+  };
+
+  const handleRetryBlomp = async () => {
+    setRetryingBlomp(true);
+    try {
+      const blompLibrary = await fetchBlompLibrary(true);
+      setBundle((prev) =>
+        prev
+          ? { ...prev, blompLibrary }
+          : {
+              trendingNow: { songs: [] },
+              popularHindi: [],
+              bollywoodRadio: [],
+              trendingEnglish: [],
+              blompLibrary,
+              ytMusicShelves: [],
+              newReleases: [],
+              popularPlaylists: [],
+              featuredArtists: [],
+            }
+      );
+    } finally {
+      setRetryingBlomp(false);
+    }
+  };
+
+  const handleRetryYtShelf = async (config: YtMusicShelfConfig) => {
+    setRetryingYtShelves((prev) => ({ ...prev, [config.id]: true }));
+    try {
+      const updated = await fetchYtMusicShelf(config, true);
+      setBundle((prev) => {
+        if (!prev) return prev;
+        const exists = prev.ytMusicShelves.some((s) => s.id === config.id);
+        const nextShelves = exists
+          ? prev.ytMusicShelves.map((s) => (s.id === config.id ? updated : s))
+          : [...prev.ytMusicShelves, updated];
+        return { ...prev, ytMusicShelves: nextShelves };
+      });
+    } finally {
+      setRetryingYtShelves((prev) => ({ ...prev, [config.id]: false }));
+    }
   };
 
   const showMusic = filterChip === 'All' || filterChip === 'Music';
@@ -270,7 +320,25 @@ export function HomePage({ onOpenMenu }: HomePageProps) {
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div
+      className="space-y-6 pb-8"
+      onTouchStart={(e) => {
+        if (window.scrollY <= 0 && e.touches.length === 1) {
+          pullStartYRef.current = e.touches[0].clientY;
+        } else {
+          pullStartYRef.current = null;
+        }
+      }}
+      onTouchEnd={(e) => {
+        if (pullStartYRef.current === null || refreshing) return;
+        const endY = e.changedTouches[0]?.clientY ?? 0;
+        const delta = endY - pullStartYRef.current;
+        pullStartYRef.current = null;
+        if (window.scrollY <= 0 && delta > 76) {
+          void handleManualRefresh();
+        }
+      }}
+    >
       {/* Sticky Top Bar: Filter Chips (left) + Pill Search Bar Popover & Refresh (right) */}
       <div className="sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 -mt-4 md:-mt-6 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         {/* Separate backdrop layer so child search popover can blur page content behind it */}
@@ -837,6 +905,158 @@ export function HomePage({ onOpenMenu }: HomePageProps) {
             </section>
           )}
 
+          {/* Beatzz Library */}
+          <section aria-labelledby="heading-beatzz-library" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <h2
+                  id="heading-beatzz-library"
+                  className="font-display text-xl font-bold text-[var(--text-primary)] flex items-center gap-2 truncate"
+                >
+                  <Library className="w-5 h-5 text-[var(--accent)] shrink-0" />
+                  Beatzz Library
+                </h2>
+                {bundle?.blompLibrary?.songs && bundle.blompLibrary.songs.length > 0 && (
+                  <span className="text-xs font-medium text-[var(--text-muted)] shrink-0">
+                    {bundle.blompLibrary.songs.length} tracks
+                  </span>
+                )}
+              </div>
+
+              {bundle?.blompLibrary?.songs && bundle.blompLibrary.songs.length > 0 && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void playSong(
+                        bundle.blompLibrary.songs[0],
+                        bundle.blompLibrary.songs,
+                        0
+                      )
+                    }
+                    className="min-h-[40px] px-3 rounded-lg text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-container)]/50"
+                  >
+                    Play All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDetail({ type: 'blomp_library' })}
+                    className="min-h-[44px] px-3 rounded-xl text-sm font-semibold text-[var(--accent)] hover:bg-[var(--accent-container)]/40 flex items-center gap-1"
+                  >
+                    See All ({bundle.blompLibrary.songs.length}) <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {loadingDiscovery || retryingBlomp ? (
+              <ShelfSkeleton />
+            ) : bundle?.blompLibrary?.songs && bundle.blompLibrary.songs.length > 0 ? (
+              <div className="flex gap-3 overflow-x-auto pb-2">
+                {bundle.blompLibrary.songs.slice(0, 30).map((song, idx) => (
+                  <SongCard
+                    key={song.id}
+                    song={song}
+                    queueContext={bundle.blompLibrary.songs}
+                    index={idx}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--stroke)] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 text-[var(--amber)] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold text-sm text-[var(--text-primary)]">
+                      {bundle?.blompLibrary?.error
+                        ? 'Beatzz Library unavailable'
+                        : 'No Beatzz Library tracks loaded yet'}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                      {bundle?.blompLibrary?.error ||
+                        'Could not load tracks from your catalog right now.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRetryBlomp()}
+                  className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--on-accent)] text-sm font-semibold shrink-0"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* 4 YouTube Music Home Sections */}
+          {YTMUSIC_HOME_SHELVES.map((config) => {
+            const shelf = bundle?.ytMusicShelves?.find((s) => s.id === config.id);
+            const isShelfLoading = loadingDiscovery || Boolean(retryingYtShelves[config.id]);
+            const songs = shelf?.songs ?? [];
+            return (
+              <section
+                key={config.id}
+                aria-labelledby={`heading-${config.id}`}
+                className="space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <h2
+                      id={`heading-${config.id}`}
+                      className="font-display text-xl font-bold text-[var(--text-primary)] truncate"
+                    >
+                      {config.title}
+                    </h2>
+                    <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-[var(--accent-container)] text-[var(--accent-soft)] shrink-0">
+                      {config.queueLabel}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openSearchWithFilter(config.query, 'YTMUSIC')}
+                    className="min-h-[44px] px-3 rounded-xl text-sm font-semibold text-[var(--accent)] hover:bg-[var(--accent-container)]/40 flex items-center gap-1 shrink-0"
+                  >
+                    See All <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {isShelfLoading ? (
+                  <ShelfSkeleton />
+                ) : songs.length > 0 ? (
+                  <div className="flex gap-3 overflow-x-auto pb-2">
+                    {songs.map((song, idx) => (
+                      <SongCard key={song.id} song={song} queueContext={songs} index={idx} />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-[var(--surface)] border border-[var(--stroke)] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <AlertCircle className="w-5 h-5 text-[var(--amber)] shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-semibold text-sm text-[var(--text-primary)]">
+                          {shelf?.rateLimited
+                            ? `${config.title} is temporarily rate-limited`
+                            : `${config.title} unavailable`}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                          {shelf?.error || 'Could not load tracks from YouTube Music right now.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRetryYtShelf(config)}
+                      className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--on-accent)] text-sm font-semibold shrink-0"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+
           {/* New Releases Albums */}
           {bundle?.newReleases && bundle.newReleases.length > 0 && (
             <section aria-labelledby="heading-releases" className="space-y-3">
@@ -910,16 +1130,29 @@ export function HomePage({ onOpenMenu }: HomePageProps) {
                     title: col.title,
                     subtitle: col.subtitle,
                     query: col.query,
+                    imageUrl: col.imageUrl,
                     gradient: col.gradient,
                   })
                 }
-                className={`min-h-[96px] p-4 rounded-2xl bg-gradient-to-br ${col.gradient} border border-white/10 text-left flex items-center justify-between gap-3 hover:scale-[1.01] transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
+                className="group relative overflow-hidden min-h-[108px] p-4 rounded-2xl bg-[var(--surface)] border border-white/10 text-left flex items-center justify-between gap-3 transition-transform hover:scale-[1.01] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
-                <div>
-                  <h3 className="font-display font-bold text-base text-white">{col.title}</h3>
-                  <p className="text-xs text-white/75 mt-1">{col.subtitle}</p>
+                <img
+                  src={col.imageUrl}
+                  alt={col.title}
+                  loading="lazy"
+                  className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/50 to-black/25"
+                />
+                <div className="relative z-10 pr-2">
+                  <h3 className="font-display font-bold text-base text-white drop-shadow-sm">
+                    {col.title}
+                  </h3>
+                  <p className="text-xs text-white/85 mt-1 drop-shadow-sm">{col.subtitle}</p>
                 </div>
-                <Disc3 className="w-8 h-8 text-white/60 shrink-0" />
+                <Disc3 className="relative z-10 w-8 h-8 text-white/75 shrink-0 drop-shadow-sm" />
               </button>
             ))}
           </div>

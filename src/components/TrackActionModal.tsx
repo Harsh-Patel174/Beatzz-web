@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Disc,
   Download,
+  ExternalLink,
   Heart,
   ListMusic,
   ListPlus,
@@ -302,6 +303,19 @@ export function TrackActionModal({ song, anchorRect, onClose }: TrackActionModal
               </span>
               <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
             </button>
+
+            {song.source === 'ONLINE_YTMUSIC' && song.externalId && (
+              <a
+                href={`https://music.youtube.com/watch?v=${encodeURIComponent(song.externalId)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onClose}
+                className="w-full min-h-[40px] px-3 py-2 rounded-lg hover:bg-white/10 flex items-center gap-3 text-left transition-colors"
+              >
+                <ExternalLink className="w-4 h-4 text-[var(--text-secondary)]" />
+                Open on YouTube Music
+              </a>
+            )}
           </div>
         ) : (
           <div className="p-2 space-y-2.5">

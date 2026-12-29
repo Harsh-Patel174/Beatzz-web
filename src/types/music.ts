@@ -6,7 +6,6 @@ export type AudioSource =
   | 'ONLINE_CCMIXTER'
   | 'ONLINE_RADIO'
   | 'ONLINE_OPENVERSE'
-  | 'ONLINE_ARCHIVE'
   | 'ONLINE_SUPABASE'
   | 'ONLINE_YTMUSIC'
   | 'ONLINE_MUSICBRAINZ';
@@ -171,6 +170,15 @@ export interface UserInterests {
   languages: string[];
 }
 
+export interface AuthUserProfile {
+  id: string;
+  email?: string;
+  fullName?: string;
+  avatarUrl?: string;
+}
+
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+
 export type SearchSourceFilter =
   | 'ALL'
   | 'JIOSAAVN'
@@ -179,7 +187,6 @@ export type SearchSourceFilter =
   | 'CCMIXTER'
   | 'RADIO'
   | 'OPENVERSE'
-  | 'ARCHIVE'
   | 'YTMUSIC'
   | 'MUSICBRAINZ';
 
@@ -194,7 +201,15 @@ export type DetailView =
   | { type: 'album'; id: string; summary?: AlbumSummary }
   | { type: 'artist'; id: string; summary?: ArtistSummary }
   | { type: 'all_artists' }
-  | { type: 'collection'; title: string; query: string; subtitle?: string; gradient?: string };
+  | { type: 'blomp_library' }
+  | {
+      type: 'collection';
+      title: string;
+      query: string;
+      subtitle?: string;
+      imageUrl?: string;
+      gradient?: string;
+    };
 
 export interface BeatzzExportFile {
   format: 'beatzz-playlist-v1';

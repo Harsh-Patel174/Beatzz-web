@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -15,11 +16,15 @@ import {
 import type { AlbumSummary, ArtistSummary, Song } from '../types/music.ts';
 import { compositeProvider } from '../providers/CompositeMusicProvider.ts';
 import { jioSaavnProvider } from '../providers/jiosaavnProvider.ts';
+import { supabaseCatalogProvider } from '../providers/supabaseProvider.ts';
 import {
+  doesSongCreditArtist,
   FEATURED_ARTIST_NAMES,
+  fetchBlompLibrary,
   fetchFeaturedArtists,
 } from '../repositories/discoveryRepository.ts';
 import { getPlaylistSmartSuggestions } from '../repositories/recommendationEngine.ts';
+import { deduplicateSongs } from '../utils/normalize.ts';
 import { useBeatzz } from '../store/BeatzzContext.tsx';
 import { Artwork } from '../components/Artwork.tsx';
 import { SongRow } from '../components/SongRow.tsx';
@@ -47,6 +52,9 @@ export function DetailPage({ onOpenMenu }: DetailPageProps) {
   } = useBeatzz();
 
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const requestSeqRef = useRef(0);
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [artworkUrl, setArtworkUrl] = useState<string | undefined>(undefined);
@@ -76,6 +84,7 @@ export function DetailPage({ onOpenMenu }: DetailPageProps) {
     setSortMode('default');
     setSuggestions([]);
     setArtistAlbums([]);
+    setLoadError(null);
 
     if (detailView.type === 'playlist' && detailView.isUserPlaylist) {
       if (userPlaylist) {
@@ -89,7 +98,11 @@ export function DetailPage({ onOpenMenu }: DetailPageProps) {
     }
 
     let cancelled = false;
+    const seq = ++requestSeqRef.current;
     setLoading(true);
+    setSongs([]);
+
+    const isStale = () => cancelled || seq !== requestSeqRef.current;
 
     void (async () => {
       try {
@@ -98,7 +111,7 @@ export function DetailPage({ onOpenMenu }: DetailPageProps) {
           setSubtitle(detailView.summary?.subtitle || '');
           setArtworkUrl(detailView.summary?.artworkUrl);
           const data = await jioSaavnProvider.getPlaylistDetails(detailView.id);
-          if (!cancelled && data) {
+          if (!isStale() && data) {
             setTitle(data.title);
             setSubtitle(data.subtitle || '');
             setArtworkUrl(data.artworkUrl);
@@ -109,7 +122,7 @@ export function DetailPage({ onOpenMenu }: DetailPageProps) {
           setSubtitle(detailView.summary?.artist || '');
           setArtworkUrl(detailView.summary?.artworkUrl);
           const data = await jioSaavnProvider.getAlbumDetails(detailView.id);
-          if (!cancelled && data) {
+          if (!isStale() && data) {
             setTitle(data.title);
             setSubtitle(data.subtitle || '');
             setArtworkUrl(data.artworkUrl);
@@ -117,46 +130,95 @@ export function DetailPage({ onOpenMenu }: DetailPageProps) {
           }
         } else if (detailView.type === 'artist') {
           const summary = detailView.summary;
-          setTitle(summary?.name || 'Artist');
+          const artistName = (summary?.name || 'Artist').trim();
+          setTitle(artistName);
           setSubtitle('Artist');
           setArtworkUrl(summary?.imageUrl);
-          if (detailView.id.startsWith('saavn_artist_')) {
-            const data = await jioSaavnProvider.getArtistDetails(detailView.id);
-            if (!cancelled && data) {
-              setTitle(data.name);
-              setArtworkUrl(data.imageUrl || summary?.imageUrl);
-              setSongs(data.songs);
-              setArtistAlbums(data.albums);
-              return;
-            }
+
+          const [libRes, saavnDetailsRes, onlineSearchRes] = await Promise.allSettled([
+            supabaseCatalogProvider.searchSongs(artistName, 0, 100),
+            detailView.id.startsWith('saavn_artist_')
+              ? jioSaavnProvider.getArtistDetails(detailView.id)
+              : Promise.resolve(null),
+            compositeProvider.search(artistName, 'ALL', 0, 20),
+          ]);
+
+          if (isStale()) return;
+
+          const collected: Song[] = [];
+          if (libRes.status === 'fulfilled') {
+            collected.push(...libRes.value.songs);
           }
-          const searchRes = await compositeProvider.search(summary?.name || '', 'ALL', 0, 15);
-          if (!cancelled) {
-            setSongs(searchRes.songs);
+          if (saavnDetailsRes.status === 'fulfilled' && saavnDetailsRes.value) {
+            const d = saavnDetailsRes.value;
+            setTitle(d.name || artistName);
+            setArtworkUrl(d.imageUrl || summary?.imageUrl);
+            setArtistAlbums(d.albums);
+            collected.push(...d.songs);
           }
+          if (onlineSearchRes.status === 'fulfilled') {
+            collected.push(...onlineSearchRes.value.songs);
+          }
+
+          const allRejected =
+            libRes.status === 'rejected' &&
+            saavnDetailsRes.status === 'rejected' &&
+            onlineSearchRes.status === 'rejected';
+          if (allRejected) {
+            setLoadError('Unable to load songs');
+            setSongs([]);
+            return;
+          }
+
+          // Strictly keep songs that actually credit this artist (never hardcoded tracks)
+          const credited = deduplicateSongs(
+            collected.filter((song) => doesSongCreditArtist(song, artistName))
+          );
+          setSongs(credited);
         } else if (detailView.type === 'all_artists') {
           setTitle('Featured Artists');
           setSubtitle(`${FEATURED_ARTIST_NAMES.length} curated singers & composers`);
           const list = await fetchFeaturedArtists(FEATURED_ARTIST_NAMES.length);
-          if (!cancelled) setAllArtists(list);
+          if (!isStale()) setAllArtists(list);
+        } else if (detailView.type === 'blomp_library') {
+          setTitle('Beatzz Library');
+          setSubtitle('Read-only music library');
+          const res = await fetchBlompLibrary(false);
+          if (!isStale()) {
+            if (res.error && res.songs.length === 0) {
+              setLoadError('Unable to load songs');
+            }
+            setSongs(res.songs);
+            setSubtitle(
+              res.error
+                ? res.error
+                : `${res.songs.length} track${res.songs.length === 1 ? '' : 's'} available`
+            );
+            setArtworkUrl(res.songs.find((s) => s.artworkUrl)?.artworkUrl);
+          }
         } else if (detailView.type === 'collection') {
           setTitle(detailView.title);
           setSubtitle(detailView.subtitle || '');
+          setArtworkUrl(detailView.imageUrl);
           const searchRes = await compositeProvider.search(detailView.query, 'ALL', 0, 18);
-          if (!cancelled) {
+          if (!isStale()) {
             setSongs(searchRes.songs);
-            setArtworkUrl(searchRes.songs[0]?.artworkUrl);
+            setArtworkUrl(detailView.imageUrl || searchRes.songs[0]?.artworkUrl);
           }
         }
+      } catch {
+        if (!isStale()) {
+          setLoadError('Unable to load songs');
+        }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!isStale()) setLoading(false);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [detailView, userPlaylist]);
+  }, [detailView, userPlaylist, reloadNonce]);
 
   const filteredSongs = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -295,7 +357,7 @@ export function DetailPage({ onOpenMenu }: DetailPageProps) {
             />
             <div className="flex-1 min-w-0 text-center sm:text-left space-y-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
-                {detailView.type}
+                {detailView.type === 'blomp_library' ? 'library' : detailView.type}
               </span>
 
               {editing && userPlaylist ? (
@@ -423,10 +485,26 @@ export function DetailPage({ onOpenMenu }: DetailPageProps) {
                 <div key={i} className="h-16 rounded-xl bg-[var(--surface)] animate-pulse" />
               ))}
             </div>
+          ) : loadError ? (
+            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--stroke)] p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <AlertCircle className="w-5 h-5 text-[var(--amber)] shrink-0" />
+                <p className="text-sm font-medium text-[var(--text-primary)]">{loadError}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--on-accent)] text-sm font-semibold shrink-0"
+              >
+                Retry
+              </button>
+            </div>
           ) : filteredSongs.length === 0 ? (
             <div className="rounded-2xl bg-[var(--surface)] border border-[var(--stroke)] p-8 text-center">
               <p className="text-sm text-[var(--text-secondary)]">
-                No tracks to display yet.
+                {detailView.type === 'artist'
+                  ? 'No songs available right now'
+                  : 'No tracks to display yet.'}
               </p>
             </div>
           ) : (

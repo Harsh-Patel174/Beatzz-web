@@ -6,7 +6,6 @@ export const SHAREABLE_SOURCES = new Set<string>([
   'ONLINE_JIOSAAVN',
   'ONLINE_AUDIUS',
   'ONLINE_OPENVERSE',
-  'ONLINE_ARCHIVE',
   'ONLINE_YT_MUSIC',
   'ONLINE_MUSICBRAINZ',
 ]);
@@ -161,7 +160,6 @@ function extractRawTrackId(song: Song): string | undefined {
   if (id.startsWith('saavn_')) return id.slice('saavn_'.length);
   if (id.startsWith('audius_')) return id.slice('audius_'.length);
   if (id.startsWith('openverse_')) return id.slice('openverse_'.length);
-  if (id.startsWith('archive_')) return id.slice('archive_'.length);
   if (id.startsWith('ytm_')) return id.slice('ytm_'.length);
   if (id.startsWith('mb_')) return id.slice('mb_'.length);
   return id;
@@ -175,8 +173,6 @@ function buildPrefixedWebId(source: AudioSource, rawId: string): string {
       return rawId.startsWith('audius_') ? rawId : `audius_${rawId}`;
     case 'ONLINE_OPENVERSE':
       return rawId.startsWith('openverse_') ? rawId : `openverse_${rawId}`;
-    case 'ONLINE_ARCHIVE':
-      return rawId.startsWith('archive_') ? rawId : `archive_${rawId}`;
     case 'ONLINE_YTMUSIC':
       return rawId.startsWith('ytm_') ? rawId : `ytm_${rawId}`;
     case 'ONLINE_MUSICBRAINZ':

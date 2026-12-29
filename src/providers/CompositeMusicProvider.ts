@@ -6,7 +6,6 @@ import {
   normalizeText,
   pickStreamUrlForQuality,
 } from '../utils/normalize.ts';
-import { archiveProvider } from './archiveProvider.ts';
 import { audiusProvider } from './audiusProvider.ts';
 import { ccmixterProvider } from './ccmixterProvider.ts';
 import { hearthisProvider } from './hearthisProvider.ts';
@@ -199,11 +198,6 @@ export class CompositeMusicProvider {
       if (res.error) warnings.push(res.error);
       return { songs: res.songs, hasMore: res.hasMore, warnings };
     }
-    if (filter === 'ARCHIVE') {
-      const res = await archiveProvider.searchSongs(cleanQuery, page, 20);
-      if (res.error) warnings.push(res.error);
-      return { songs: res.songs, hasMore: res.hasMore, warnings };
-    }
     if (filter === 'YTMUSIC') {
       const res = await ytMusicProvider.searchSongs(cleanQuery, page, 20);
       if (res.error) warnings.push(res.error);
@@ -218,14 +212,13 @@ export class CompositeMusicProvider {
     const wantsHindiRadio =
       page === 0 && /\b(bollywood|hindi|punjabi|radio|desi|90s|arijit|kishore|kumar sanu)\b/i.test(cleanQuery);
 
-    // ALL: run concurrent search across playable sources + silent Supabase catalog inclusion
+    // ALL: run concurrent search across playable sources + silent Beatzz Library inclusion
     const [
       saavnRes,
       audiusRes,
       hearthisRes,
       ccmixterRes,
       openverseRes,
-      archiveRes,
       supabaseRes,
       radioRes,
       ytRes,
@@ -235,7 +228,6 @@ export class CompositeMusicProvider {
       hearthisProvider.searchSongs(cleanQuery, page, Math.min(limitPerSource, 10)),
       ccmixterProvider.searchSongs(cleanQuery, page, 8),
       openverseProvider.searchSongs(cleanQuery, page, 8),
-      archiveProvider.searchSongs(cleanQuery, page, 6),
       supabaseCatalogProvider.searchSongs(cleanQuery, page, 10),
       wantsHindiRadio
         ? radioBrowserProvider.searchSongs(cleanQuery, 0, 4)
@@ -264,7 +256,6 @@ export class CompositeMusicProvider {
     collect(hearthisRes);
     collect(ccmixterRes);
     collect(openverseRes);
-    collect(archiveRes);
     collect(radioRes);
     collect(ytRes);
 
@@ -308,7 +299,7 @@ export class CompositeMusicProvider {
       scorePlayableMatch(cand, title, artist, expectedDurationMs);
 
     const runQuery = async (q: string): Promise<Song[]> => {
-      const [supaRes, saavnRes, audiusRes, hearthisRes, ccmixterRes, archiveRes] =
+      const [supaRes, saavnRes, audiusRes, hearthisRes, ccmixterRes] =
         await Promise.allSettled([
           supabaseCatalogProvider.searchSongs(q, 0, 5),
           !isJioSaavnRateLimited()
@@ -317,7 +308,6 @@ export class CompositeMusicProvider {
           audiusProvider.searchSongs(q, 0, 6),
           hearthisProvider.searchSongs(q, 0, 5),
           ccmixterProvider.searchSongs(q, 0, 4),
-          archiveProvider.searchSongs(q, 0, 5),
         ]);
 
       const found: Song[] = [];
@@ -326,7 +316,6 @@ export class CompositeMusicProvider {
       if (audiusRes.status === 'fulfilled') found.push(...audiusRes.value.songs);
       if (hearthisRes.status === 'fulfilled') found.push(...hearthisRes.value.songs);
       if (ccmixterRes.status === 'fulfilled') found.push(...ccmixterRes.value.songs);
-      if (archiveRes.status === 'fulfilled') found.push(...archiveRes.value.songs);
       return found;
     };
 
@@ -366,7 +355,7 @@ export class CompositeMusicProvider {
 
   /**
    * Resolves a playable URL for any Song (local Blob, offline cached Blob,
-   * direct stream, Archive metadata, Supabase signed URL, or metadata-only match).
+   * direct stream, Beatzz Library signed URL, or metadata-only match).
    */
   async resolvePlayableUrl(
     song: Song,
@@ -429,19 +418,7 @@ export class CompositeMusicProvider {
       return { url, resolvedSong: { ...song, streamUrl: url } };
     }
 
-    // 5. Internet Archive (lazy metadata resolution)
-    if (song.source === 'ONLINE_ARCHIVE') {
-      const url =
-        !forceRefresh && song.streamUrl
-          ? song.streamUrl
-          : await archiveProvider.resolveStreamUrl(song, quality);
-      if (!url) {
-        return { resolvedSong: song, error: 'No playable audio file found in Archive item.' };
-      }
-      return { url, resolvedSong: { ...song, streamUrl: url } };
-    }
-
-    // 6. Audius (supports failover to another healthy node on forceRefresh)
+    // 5. Audius (supports failover to another healthy node on forceRefresh)
     if (song.source === 'ONLINE_AUDIUS') {
       const url =
         !forceRefresh && song.streamUrl
